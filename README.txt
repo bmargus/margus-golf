@@ -1,28 +1,35 @@
-MARGUS GOLF - DEPLOYMENT
+MARGUS GOLF - THREE-PLAYER FAMILY GAME
 
-1. Create a new GitHub repository named margus-golf.
-2. Upload package.json, server.js, and the public folder (containing index.html) to the ROOT of the repository.
-3. On Render, create a NEW Web Service linked to that GitHub repository.
-   Runtime: Node
-   Build command: npm install
-   Start command: npm start
-   Instance count: 1 (one shared game table).
-4. Open the Render URL on each player's device. Each player selects their own name.
-5. The first connected player is the host and selects players and 6 or 9 rounds.
+Deployment: Keep the existing Render Node Web Service linked to this repository.
+Build command: npm install
+Start command: npm start
+Test command: npm test
+Use one instance, since the shared game is stored in server memory.
+Node 18+ is required. No external runtime dependencies.
+
+Open the same website on three devices. Choose Brad, Jarrett or Quinn.
+The first connected player is the host and chooses six or nine rounds.
+All three players must join before starting. No room codes.
+To reconnect, refresh the page or select your own name on a new device once
+the previous connection has closed. Only one connection per name is allowed.
 
 RULES
-- Two standard 52-card decks, no jokers.
-- 9 cards in a 3x3 grid. Cards at middle left and middle right start face up.
-- On each turn, draw from the deck or take the top discard.
-- Swap the drawn card for any card in your grid, OR (if drawn from deck)
-  discard it and flip one of your face-down cards.
-- Three cards of the same rank in any vertical column score zero for that column.
-- A=1, 2-10=face value, J/Q=10, K=0. Lowest cumulative score wins.
-- Once a player has all nine cards face up, each other player gets one final turn.
-- At round end, all remaining face-down cards are revealed and scored.
+- Fresh shuffled standard 52-card deck each round; no jokers.
+- Nine face-down cards per player. Each selects any three to reveal.
+- Draw from the center deck or take the top discard; replace any own card.
+- A card drawn from the center may instead be discarded without flipping
+  another card. A card taken from the discard pile must be used.
+- A=1, 2=-2, 3-10=face value, J/Q=10, K=0.
+- Three same-rank cards in any complete row, column or diagonal score zero.
+- Four adjacent same-rank cards forming a 2x2 square score -20 total.
+  The four distant corners of the grid do not count as a square.
+- First player to reveal all nine gives each other player one final turn.
+- If the deck runs out, finish resolving the last drawn card, then stop.
+- Reveal and score all remaining cards at round end; lowest total wins.
+- The starting seat rotates each round.
+- Live score covers only visible cards. Total covers completed rounds.
+- Results include the scorecard, cumulative lines, and comparative statistics.
+  Tied rounds count for each tied winner. Combination statistics are recorded
+  at round end. No all-time records or individual awards.
 
-NOTES
-- There is only one shared game table and no room code.
-- The game is held in server memory; a Render restart resets it.
-- Players can rejoin after disconnecting by choosing their name.
-- Host-only controls: Start, Next Round, Play Again, Quit & Exit.
+A server restart resets the current game. Host can end the game or advance rounds.

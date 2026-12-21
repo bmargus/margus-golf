@@ -1,35 +1,88 @@
-const express=require('express');
-const http=require('http');
-const {Server}=require('socket.io');
-const app=express(),server=http.createServer(app),io=new Server(server);
-app.use(express.static('public'));
-const NAMES=['Brad','Jarrett','Quinn'];
-let state={phase:'lobby',players:[],rounds:6,round:0,turn:0,deck:[],discard:[],held:null,finisher:null,finalTurns:[],log:'Welcome to Margus Golf!',scores:{Brad:[],Jarrett:[],Quinn:[]},host:null};
-const sockets={};
-const shuffle=a=>{for(let i=a.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a};
-const makeDeck=()=>shuffle(Array.from({length:2},()=>['A','2','3','4','5','6','7','8','9','10','J','Q','K'].flatMap(v=>['♠','♥','♦','♣'].map(s=>({v,s})))).flat());
-const value=c=>c.v==='A'?1:c.v==='K'?0:['J','Q'].includes(c.v)?10:Number(c.v);
-function view(name){return {...state,deck:undefined,deckCount:state.deck.length,discard:state.discard.at(-1)||null,held:state.held?{source:state.held.source,card:state.held.owner===name?state.held.card:null}:null,players:state.players.map(p=>({...p,cards:p.cards?.map(c=>({up:c.up,v:c.up?c.v:undefined,s:c.up?c.s:undefined}))})),you:name,connected:!!sockets[name]};}
-function send(){for(const s of io.sockets.sockets.values())s.emit('state',view(s.data.name));}
-function note(s,msg){s.emit('errorMessage',msg)}
-function active(s){return state.phase==='playing'&&state.players[state.turn]?.name===s.data.name}
-function nextTurn(){if(state.finisher!==null){let name=state.players[state.turn].name;state.finalTurns=state.finalTurns.filter(n=>n!==name);if(!state.finalTurns.length){finishRound();return;}}state.turn=(state.turn+1)%state.players.length;while(state.finisher!==null&&!state.finalTurns.includes(state.players[state.turn].name))state.turn=(state.turn+1)%state.players.length;}
-function startRound(){state.round++;state.phase='playing';state.deck=makeDeck();state.discard=[];state.held=null;state.finisher=null;state.finalTurns=[];for(const p of state.players){p.cards=Array.from({length:9},()=>({...state.deck.pop(),up:false}));p.cards[3].up=true;p.cards[5].up=true;}state.discard.push(state.deck.pop());state.turn=(state.round-1)%state.players.length;state.log=`Round ${state.round} of ${state.rounds}. ${state.players[state.turn].name} starts!`;send();}
-function score(cards){let total=0;for(let col=0;col<3;col++){let group=[cards[col],cards[col+3],cards[col+6]];if(group.every(c=>c.v===group[0].v))continue;total+=group.reduce((a,c)=>a+value(c),0);}return total;}
-function finishRound(){state.phase='roundEnd';state.held=null;for(const p of state.players){p.cards.forEach(c=>c.up=true);state.scores[p.name].push(score(p.cards));}state.log=`Round ${state.round} complete!`;if(state.round===state.rounds){state.phase='gameEnd';let totals=state.players.map(p=>({name:p.name,total:state.scores[p.name].reduce((a,b)=>a+b,0)}));let low=Math.min(...totals.map(x=>x.total));state.log=`🏆 ${totals.filter(x=>x.total===low).map(x=>x.name).join(' & ')} ${totals.filter(x=>x.total===low).length>1?'tie for the win!':'wins Margus Golf!'}`;}send();}
-function reset(){state={phase:'lobby',players:[],rounds:6,round:0,turn:0,deck:[],discard:[],held:null,finisher:null,finalTurns:[],log:'Welcome to Margus Golf!',scores:{Brad:[],Jarrett:[],Quinn:[]},host:null};send()}
-io.on('connection',socket=>{
- socket.emit('state',view(null));
- socket.on('join',name=>{if(!NAMES.includes(name))return note(socket,'Choose a family player.');if(sockets[name]&&sockets[name]!==socket.id){io.sockets.sockets.get(sockets[name])?.emit('replaced');}sockets[name]=socket.id;socket.data.name=name;if(!state.host)state.host=name;send();});
- socket.on('setup',({names,rounds})=>{if(state.phase!=='lobby')return;if(socket.data.name!==state.host)return note(socket,'Only the host can start.');if(!Array.isArray(names)||names.length<2||names.length>3||names.some(n=>!NAMES.includes(n))||new Set(names).size!==names.length||![6,9].includes(rounds))return;state.players=names.map(name=>({name,cards:[]}));state.rounds=rounds;state.scores={Brad:[],Jarrett:[],Quinn:[]};state.round=0;startRound();});
- socket.on('draw',source=>{if(!active(socket)||state.held)return;if(!['deck','discard'].includes(source))return;if(source==='discard'&&!state.discard.length)return;if(source==='deck'&&!state.deck.length){if(state.discard.length<=1)return note(socket,'No cards left to draw.');let top=state.discard.pop();state.deck=shuffle(state.discard);state.discard=[top];}state.held={owner:socket.data.name,source,card:source==='deck'?state.deck.pop():state.discard.pop()};send();});
- socket.on('place',index=>{if(!active(socket)||state.held?.owner!==socket.data.name)return;let p=state.players[state.turn];if(!Number.isInteger(index)||index<0||index>8)return;let old=p.cards[index];p.cards[index]={...state.held.card,up:true};state.discard.push({v:old.v,s:old.s});state.held=null;state.log=`${p.name} swaps a card.`;endTurn(p);});
- socket.on('discardHeld',()=>{if(!active(socket)||state.held?.owner!==socket.data.name||state.held.source!=='deck')return;state.discard.push(state.held.card);state.held=null;state.log=`${socket.data.name} discards and flips a card.`;send();});
- socket.on('flip',index=>{if(!active(socket)||state.held||!state.log.endsWith('discards and flips a card.'))return;let p=state.players[state.turn];if(!Number.isInteger(index)||index<0||index>8||p.cards[index].up)return; p.cards[index].up=true;state.log=`${p.name} flips a card.`;endTurn(p);});
- function endTurn(p){if(state.finisher===null&&p.cards.every(c=>c.up)){state.finisher=p.name;state.finalTurns=state.players.filter(x=>x.name!==p.name).map(x=>x.name);state.log=`🎉 ${p.name} is out! Everyone else gets one last turn.`;}nextTurn();send();}
- socket.on('nextRound',()=>{if(state.phase!=='roundEnd'||socket.data.name!==state.host)return;startRound();});
- socket.on('again',()=>{if(state.phase!=='gameEnd'||socket.data.name!==state.host)return;let names=state.players.map(p=>p.name),rounds=state.rounds;state.round=0;state.scores={Brad:[],Jarrett:[],Quinn:[]};state.players=names.map(name=>({name,cards:[]}));state.rounds=rounds;startRound();});
- socket.on('quit',()=>{if(socket.data.name!==state.host)return note(socket,'Only the host can end the game.');reset();});
- socket.on('disconnect',()=>{if(sockets[socket.data.name]===socket.id)delete sockets[socket.data.name];send();});
+'use strict';
+const http=require('node:http');
+const fs=require('node:fs');
+const path=require('node:path');
+const {Game,NAMES}=require('./game');
+const instance=require('node:crypto').randomUUID();
+const game=new Game();
+const clients=new Map(); // browser token -> selected seat
+const streams=new Map(); // browser token -> response
+let host=null,version=0;
+const tokenValid=t=>typeof t==='string'&&/^[a-zA-Z0-9_-]{24,100}$/.test(t);
+const nameOf=token=>clients.get(token)||null;
+const online=name=>[...streams.keys()].some(t=>nameOf(t)===name);
+const connected=()=>Object.fromEntries(NAMES.map(n=>[n,online(n)]));
+function view(token){return {...game.view(nameOf(token)),you:nameOf(token),host,connected:connected(),version,instance};}
+function sendState(token,res){res.write('data: '+JSON.stringify(view(token))+'\n\n');}
+function chooseHost(){
+  if(game.phase==='lobby'&&(!host||!online(host)))host=NAMES.find(online)||null;
+}
+function broadcast(){chooseHost();version++;for(const [t,res] of streams)sendState(t,res);}
+function json(res,code,data){res.writeHead(code,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data));}
+function requireRule(ok,msg){if(!ok)throw new Error(msg);}
+function act(token,a){
+  requireRule(streams.has(token),'Connection lost. Please wait for the game to reconnect.');
+  const name=nameOf(token);
+  if(a.type==='join'){
+    requireRule(NAMES.includes(a.name),'Choose your name.');
+    requireRule(game.phase==='lobby'||!name||name===a.name,'You cannot change players during a game.');
+    requireRule(![...streams.keys()].some(t=>t!==token&&nameOf(t)===a.name),'That player is already connected.');
+    for(const [t,n] of clients)if(t!==token&&n===a.name)clients.delete(t);
+    clients.set(token,a.name);if(!host)host=a.name;return;
+  }
+  requireRule(name,'Choose your name first.');
+  if(a.type==='leave'){
+    requireRule(game.phase==='lobby','You cannot change players during a game.');
+    clients.delete(token);if(host===name)host=null;return;
+  }
+  if(a.type==='start'){
+    requireRule(name===host,'Only the host can start.');
+    requireRule(NAMES.every(online),'All three players must join first.');
+    game.start(a.rounds);return;
+  }
+  requireRule(a.id===game.id&&a.round===game.round,'The game has changed. Please try again.');
+  if(a.type==='reveal'){game.reveal(name,a.index);return;}
+  requireRule(a.rev===game.rev,'The game has changed. Please try again.');
+  if(a.type==='draw')game.draw(name,a.source);
+  else if(a.type==='place')game.place(name,a.index);
+  else if(a.type==='discard')game.discardHeld(name);
+  else if(a.type==='next'){requireRule(name===host,'Only the host can continue.');game.nextRound();}
+  else if(a.type==='lobby'){
+    requireRule(name===host,'Only the host can return to the lobby.');game.reset();
+  }else throw new Error('Unknown action.');
+}
+const publicFiles={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/style.css':'style.css'};
+const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'};
+const server=http.createServer(async (req,res)=>{
+  const url=new URL(req.url,'http://localhost');
+  if(req.method==='GET'&&url.pathname==='/events'){
+    const token=url.searchParams.get('token');
+    if(!tokenValid(token))return json(res,400,{error:'Invalid connection.'});
+    const old=streams.get(token);
+    res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache, no-transform','Connection':'keep-alive','X-Accel-Buffering':'no'});
+    streams.set(token,res);if(old)old.end();
+    res.write('retry: 1000\n\n');
+    req.on('close',()=>{if(streams.get(token)===res){streams.delete(token);broadcast();}});
+    broadcast();return;
+  }
+  if(req.method==='POST'&&url.pathname==='/action'){
+    let body='';
+    try{
+      for await(const chunk of req){body+=chunk;if(body.length>4096){json(res,413,{error:'Request too large.'});return;}}
+      const {token,...a}=JSON.parse(body);
+      requireRule(tokenValid(token),'Invalid connection.');
+      act(token,a);broadcast();json(res,200,{state:view(token)});
+    }catch(e){json(res,400,{error:e.message||'Invalid request.'});}
+    return;
+  }
+  if(req.method==='GET'&&url.pathname==='/health')return json(res,200,{ok:true});
+  if(req.method==='GET'&&publicFiles[url.pathname]){
+    const file=path.join(__dirname,'public',publicFiles[url.pathname]);
+    res.writeHead(200,{'Content-Type':types[path.extname(file)],'Cache-Control':'no-cache'});
+    fs.createReadStream(file).pipe(res);return;
+  }
+  res.writeHead(404);res.end('Not found');
 });
+const heartbeat=setInterval(()=>{for(const res of streams.values())res.write(': heartbeat\n\n');},15000);
+heartbeat.unref();
 server.listen(process.env.PORT||3000,()=>console.log('Margus Golf ready'));
