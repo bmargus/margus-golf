@@ -60,19 +60,29 @@ class Game{
   active(name){requireRule(this.phase==='playing'&&this.players[this.turn].name===name,'It is not your turn.');}
   draw(name,source){
     this.active(name);requireRule(!this.held,'You already drew a card.');
-    requireRule(source==='deck'||source==='discard','Choose a pile.');
-    const pile=source==='deck'?this.deck:this.discard;
-    requireRule(pile.length>0,'That pile is empty.');
-    this.held={owner:name,source,card:pile.pop()};
-    const p=this.players[this.turn];p.stats.draws++;if(source==='discard')p.stats.discardDraws++;
-    this.log=name+' drew from the '+(source==='deck'?'deck.':'discard pile.');
+    requireRule(source==='deck','Click a card in your grid to take the top discard.');
+    requireRule(this.deck.length>0,'The draw pile is empty.');
+    this.held={owner:name,source:'deck',card:this.deck.pop()};
+    const p=this.players[this.turn];p.stats.draws++;
+    this.log=name+' drew from the deck.';
     this.turnSince=Date.now();this.rev++;
   }
   place(name,index){
-    this.active(name);this.checkIndex(index);requireRule(this.held?.owner===name,'Draw a card first.');
+    this.active(name);this.checkIndex(index);
     const p=this.players[this.turn],old=p.cards[index];
-    p.cards[index]={...this.held.card,up:true};this.discard.push({v:old.v,s:old.s});this.held=null;
-    this.log=name+' replaced a card.';this.endTurn(p);this.rev++;
+    let replacement;
+    if(this.held){
+      requireRule(this.held.owner===name,'It is not your drawn card.');
+      replacement=this.held.card;
+      this.log=name+' replaced a card with the drawn card.';
+    }else{
+      requireRule(this.discard.length>0,'The discard pile is empty. Draw from the deck.');
+      replacement=this.discard.pop();
+      p.stats.draws++;p.stats.discardDraws++;
+      this.log=name+' replaced a card with the top discard.';
+    }
+    p.cards[index]={...replacement,up:true};this.discard.push({v:old.v,s:old.s});this.held=null;
+    this.endTurn(p);this.rev++;
   }
   discardHeld(name){
     this.active(name);requireRule(this.held?.owner===name&&this.held.source==='deck','A card taken from the discard pile must replace one of your cards.');
@@ -125,7 +135,7 @@ class Game{
     const ending=this.phase==='roundEnd'||this.phase==='gameEnd';
     return {id:this.id,rev:this.rev,phase:this.phase,round:this.round,rounds:this.rounds,turn:NAMES[this.turn],finisher:this.finisher,finalTurns:[...this.finalTurns],turnSince:this.turnSince,
       deckCount:this.deck.length,discard:this.discard.at(-1)||null,
-      held:this.held?{owner:this.held.owner,source:this.held.source,card:this.held.owner===name||this.held.source==='discard'?this.held.card:null}:null,
+      held:this.held?{owner:this.held.owner,source:this.held.source,card:this.held.owner===name?this.held.card:null}:null,
       players:this.players.map(p=>({name:p.name,cards:p.cards.map(c=>c.up?{...c}:{up:false}),visible:score(p.cards),revealed:p.cards.filter(c=>c.up).length})),
       totals:this.totals(),results:this.results,summary:ending&&this.results.length?this.summary():null,log:this.log};
   }

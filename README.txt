@@ -16,9 +16,11 @@ the previous connection has closed. Only one connection per name is allowed.
 RULES
 - Fresh shuffled standard 52-card deck each round; no jokers.
 - Nine face-down cards per player. Each selects any three to reveal.
-- Draw from the center deck or take the top discard; replace any own card.
-- A card drawn from the center may instead be discarded without flipping
-  another card. A card taken from the discard pile must be used.
+- At the start of a turn, click any of your nine cards to replace it with
+  the top discard in one step. The replaced card lands face up on the discard pile.
+- Or click the center deck to reveal a new card privately. Then click any
+  of your nine cards to replace it, or click the discard pile to discard
+  the drawn card without flipping or replacing any card.
 - A=1, 2=-2, 3-10=face value, J/Q=10, K=0.
 - Three same-rank cards in any complete row, column or diagonal score zero.
 - Four adjacent same-rank cards forming a 2x2 square score -20 total.

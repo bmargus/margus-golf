@@ -36,19 +36,41 @@ test('three independently chosen opening reveals; fourth reveal and draw before 
   assert.equal(g.phase,'playing');assert.equal(g.players[0].cards.filter(c=>c.up).length,3);
   assert.equal(g.view('Brad').players[1].cards[0].v,undefined);
 });
-test('draw/discard without flip advances, only deck draw can be discarded, held deck card is private',()=>{
-  const g=new Game();opening(g);assert.throws(()=>g.place('Brad',1));assert.throws(()=>g.draw('Jarrett','deck'));
+test('grid click immediately swaps top discard for any own card, including face-up cards',()=>{
+  const g=new Game();opening(g);
+  assert.throws(()=>g.place('Jarrett',1));
+  assert.throws(()=>g.draw('Brad','discard'));
+  assert.throws(()=>g.discardHeld('Brad'));
+  const count=g.deck.length,top={...g.discard.at(-1)},old={...g.players[0].cards[1]};
+  g.place('Brad',1);
+  assert.deepEqual(g.players[0].cards[1],{...top,up:true});
+  assert.deepEqual(g.discard.at(-1),{v:old.v,s:old.s});
+  assert.equal(g.deck.length,count);assert.equal(g.held,null);assert.equal(g.turn,1);
+  assert.equal(g.players[0].stats.draws,1);assert.equal(g.players[0].stats.discardDraws,1);
+  const known={...g.players[1].cards[0]};
+  assert.ok(known.up);
+  g.place('Jarrett',0);
+  assert.deepEqual(g.players[1].cards[0],{v:old.v,s:old.s,up:true});
+  assert.deepEqual(g.discard.at(-1),{v:known.v,s:known.s});
+  assert.equal(g.players[1].cards.filter(c=>c.up).length,3);assert.equal(g.turn,2);
+});
+test('deck draw is private; discard it without flipping or place it instead of taking the top discard',()=>{
+  const g=new Game();opening(g);assert.throws(()=>g.draw('Jarrett','deck'));
   g.draw('Brad','deck');assert.equal(g.view('Jarrett').held.card,null);assert.ok(g.view('Brad').held.card);
-  g.discardHeld('Brad');assert.equal(g.view('Brad').turn,'Jarrett');assert.equal(g.players[0].cards.filter(c=>c.up).length,3);
-  g.draw('Jarrett','discard');assert.throws(()=>g.discardHeld('Jarrett'));g.place('Jarrett',1);
+  const drawn={...g.held.card};assert.throws(()=>g.draw('Brad','deck'));
+  g.discardHeld('Brad');assert.equal(g.view('Brad').turn,'Jarrett');
+  assert.deepEqual(g.discard.at(-1),drawn);assert.equal(g.players[0].cards.filter(c=>c.up).length,3);
+  g.draw('Jarrett','deck');const replacement={...g.held.card};const old={...g.players[1].cards[1]};
+  g.place('Jarrett',1);assert.deepEqual(g.players[1].cards[1],{...replacement,up:true});
+  assert.deepEqual(g.discard.at(-1),{v:old.v,s:old.s});
   assert.equal(g.players[1].cards.filter(c=>c.up).length,4);assert.equal(g.view('Brad').turn,'Quinn');
 });
 test('one finisher gives each other player exactly one final turn',()=>{
   const g=new Game();opening(g);
   g.players[0].cards.forEach((c,i)=>{c.up=i!==1;});
-  g.draw('Brad','discard');g.place('Brad',1);assert.equal(g.finisher,'Brad');assert.deepEqual(g.finalTurns,['Jarrett','Quinn']);
+  g.place('Brad',1);assert.equal(g.finisher,'Brad');assert.deepEqual(g.finalTurns,['Jarrett','Quinn']);
   g.draw('Jarrett','deck');g.discardHeld('Jarrett');assert.equal(g.phase,'playing');assert.deepEqual(g.finalTurns,['Quinn']);
-  g.draw('Quinn','discard');g.place('Quinn',3);assert.equal(g.phase,'roundEnd');assert.ok(g.players.every(p=>p.cards.every(c=>c.up)));assert.equal(g.results.length,1);
+  g.place('Quinn',3);assert.equal(g.phase,'roundEnd');assert.ok(g.players.every(p=>p.cards.every(c=>c.up)));assert.equal(g.results.length,1);
   g.nextRound();assert.equal(g.phase,'opening');assert.equal(g.view('Brad').turn,'Jarrett');
 });
 test('last deck card can be resolved, then round scores without recycling discards',()=>{

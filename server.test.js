@@ -52,7 +52,9 @@ test('three network clients: join, live synchronization, reconnect, six-round re
         assert.equal(jarrett.state.held.card,null);
         await action(brad,'discard');
         await wait(()=>jarrett.state.turn==='Jarrett');
-        await action(jarrett,'draw',{source:'discard'});await action(jarrett,'place',{index:1});
+        const top=jarrett.state.discard;
+        await action(jarrett,'place',{index:1});
+        assert.deepEqual(jarrett.state.players[1].cards[1],{...top,up:true});
         close(quinn);await wait(()=>!brad.state.connected.Quinn);
         const reconnect=connect(quinn.token);await wait(()=>reconnect.state?.you==='Quinn'&&reconnect.state.turn==='Quinn');
         playing=[brad,jarrett,reconnect];

@@ -63,26 +63,27 @@ function lobby(){
 function board(){
   const me=state.you,opening=state.phase==='opening',playing=state.phase==='playing',ended=!opening&&!playing,myTurn=playing&&state.turn===me;
   const mine=state.players.find(p=>p.name===me),held=state.held;
-  const active=me&&(myTurn&&!held),canPlace=me&&myTurn&&held?.owner===me;
+  const active=me&&myTurn&&!held, canPlace=me&&myTurn&&(held?.owner===me||(!held&&!!state.discard));
   let heading,instruction,note='';
   if(opening){
     heading=mine?'Opening reveal: '+mine.revealed+' of 3':'Opening reveal';
     instruction=mine&&mine.revealed<3?'Choose three cards in your grid to turn face up.':'Waiting for the other players to reveal three cards.';
   }else if(playing){
     heading=(myTurn?'Your turn':state.turn+'’s turn')+(state.finisher?' · Final turn':'');
-    if(myTurn&&held)instruction=held.source==='deck'?'Replace one of your cards, or discard the drawn card.':'Replace one of your cards with the drawn discard.';
-    else instruction=myTurn?'Draw from either pile.':state.turn+' is '+(held?'choosing a card to replace.':'choosing a pile.');
+    if(myTurn&&held)instruction='Click any card in your grid to replace it, or click the discard pile to discard the drawn card.';
+    else instruction=myTurn?(state.discard?'Click any card in your grid to take the top discard, or click the draw pile to reveal a new card.':'Click the draw pile to reveal a new card.') : state.turn+' is '+(held?'deciding what to do with the drawn card.':'choosing a card.');
     if(state.finisher)note=state.finisher+' revealed all nine cards. Final turns: '+state.finalTurns.join(', ')+'.';
     if(!state.deckCount&&held)note='Last card drawn. The round ends after this turn.';
   }else{
     heading='Round '+state.round+' complete';
     instruction=state.log+' All cards have been revealed.';
   }
-  const pile=(c,label,action,arg,enabled,extra='')=>'<div class="pile '+extra+'">'+card(c,{label,action,arg,key:'pile-'+arg,enabled})+'<span>'+label+'</span></div>';
+  const pile=(c,label,action,arg,enabled,extra='',ariaLabel=label)=>'<div class="pile '+extra+'">'+card(c,{label:ariaLabel,action,arg,key:'pile-'+arg,enabled})+'<span>'+label+'</span></div>';
   let toolbar='<div class="toolbar"><div class="instructions"><strong>'+esc(heading)+'</strong><p>'+esc(instruction)+'</p>'+(note?'<p class="note">'+esc(note)+'</p>':'')+'<p id="reminder" class="note" hidden></p></div>';
   if(playing||opening){
-    toolbar+='<div class="piles">'+pile(state.deckCount?{up:false}:null,'Draw ('+state.deckCount+')','draw','deck',!!active&&state.deckCount>0)+pile(state.discard?{...state.discard,up:true}:null,'Discard','draw','discard',!!active&&!!state.discard)+(held?pile(held.card?{...held.card,up:true}:{up:false},'Drawn card','','held',false,'heldslot'):'')+'</div>';
-    if(canPlace&&held.source==='deck')toolbar+=button('Discard drawn card','discard','','action turnaction');
+    const drawCard=held?(held.card?{...held.card,up:true}:{up:false}):state.deckCount?{up:false}:null;
+    const canDiscard=!!(myTurn&&held?.owner===me);
+    toolbar+='<div class="piles">'+pile(drawCard,held?'Drawn ('+state.deckCount+' left)':'Draw ('+state.deckCount+')','draw','deck',!!active&&state.deckCount>0,held?'drawn':'')+pile(state.discard?{...state.discard,up:true}:null,canDiscard?'Discard here':'Discard',canDiscard?'discard':'','discard',canDiscard,'discard-pile',canDiscard?'Discard drawn card onto pile':'Discard pile')+'</div>';
   }else{
     toolbar+='<div class="roundresults">'+(state.phase==='roundEnd'?(me===state.host?button('Next round','next','','action primary'):'<span class="waiting">Waiting for host</span>'):button('Results','finalCards','','action primary'))+'</div>';
   }
