@@ -19,7 +19,8 @@ function score(cards){
   const lines=[...rows,...columns,...diagonals],lineCells=new Set(lines.flat()),squareCells=new Set(squares.flat());
   const raw=cards.filter(c=>c.up).reduce((s,c)=>s+value(c),0);
   const points=cards.reduce((s,c,i)=>s+(c.up&&!lineCells.has(i)&&!squareCells.has(i)?value(c):0),0)-20*squares.length;
-  return {points,raw,saved:raw-points,rows:rows.length,columns:columns.length,diagonals:diagonals.length,squares:squares.length,lineCells:[...lineCells],squareCells:[...squareCells]};
+  const patterns=[...rows.map(cells=>({type:'row',cells})),...columns.map(cells=>({type:'column',cells})),...diagonals.map(cells=>({type:'diagonal',cells})),...squares.map(cells=>({type:'square',cells}))];
+  return {points,raw,saved:raw-points,rows:rows.length,columns:columns.length,diagonals:diagonals.length,squares:squares.length,lineCells:[...lineCells],squareCells:[...squareCells],patterns};
 }
 const freshStats=()=>({draws:0,discardDraws:0,opening:null});
 const requireRule=(ok,msg)=>{if(!ok)throw new Error(msg);};
@@ -42,16 +43,17 @@ class Game{
     this.finisher=null;this.finalTurns=[];this.turn=(this.round-1)%3;this.turnSince=null;
     for(const p of this.players){p.cards=Array.from({length:9},()=>({...this.deck.pop(),up:false}));p.stats=freshStats();}
     this.discard.push(this.deck.pop());
-    this.log='Everyone chooses three cards to reveal.';this.rev++;
+    this.log='Everyone selects three cards and confirms with Flip.';this.rev++;
   }
   checkIndex(index){requireRule(Number.isInteger(index)&&index>=0&&index<9,'Choose a card in your grid.');}
-  reveal(name,index){
-    requireRule(this.phase==='opening','Opening reveals are over.');this.checkIndex(index);
+  flip(name,indices){
+    requireRule(this.phase==='opening','Opening flips are over.');
+    requireRule(Array.isArray(indices)&&indices.length===3&&new Set(indices).size===3,'Select exactly three different cards.');
+    indices.forEach(i=>this.checkIndex(i));
     const p=this.players.find(p=>p.name===name);
-    requireRule(p&&p.cards.filter(c=>c.up).length<3,'You have already revealed three cards.');
-    requireRule(!p.cards[index].up,'That card is already face up.');
-    p.cards[index].up=true;
-    if(p.cards.filter(c=>c.up).length===3)p.stats.opening=score(p.cards).points;
+    requireRule(p&&p.stats.opening===null&&p.cards.every(c=>!c.up),'You have already flipped your opening cards.');
+    for(const i of indices)p.cards[i].up=true;
+    p.stats.opening=score(p.cards).points;
     if(this.players.every(p=>p.stats.opening!==null)){
       this.phase='playing';this.turnSince=Date.now();this.log=this.players[this.turn].name+' starts.';
     }

@@ -41,7 +41,8 @@ function act(token,a){
     game.start(a.rounds);return;
   }
   requireRule(a.id===game.id&&a.round===game.round,'The game has changed. Please try again.');
-  if(a.type==='reveal'){game.reveal(name,a.index);return;}
+  // Opening choices are independent: all three cards flip atomically, without a global revision race.
+  if(a.type==='flip'){game.flip(name,a.indices);return;}
   requireRule(a.rev===game.rev,'The game has changed. Please try again.');
   if(a.type==='draw')game.draw(name,a.source);
   else if(a.type==='place')game.place(name,a.index);

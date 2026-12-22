@@ -7,6 +7,7 @@ const escapeHTML=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>'
 let token=sessionStorage.getItem('margusGolfToken');
 if(!token){token=Array.from(crypto.getRandomValues(new Uint8Array(24)),x=>x.toString(16).padStart(2,'0')).join('');sessionStorage.setItem('margusGolfToken',token);}
 let state=null,live=false,pending=false,roundChoice=6,showFinalCards=false,toastTimer;
+let selectedOpening=[],openingKey='',celebrations={},celebrationTimer;
 const esc=escapeHTML;
 const attrs=(action,arg,key,enabled=true)=>action&&enabled?
   'data-action="'+action+'" data-arg="'+esc(arg??'')+'" data-key="'+esc(key)+'"':
@@ -15,10 +16,48 @@ const button=(label,action,arg='',className='action',enabled=true,key=action)=>'
 const signed=x=>x<0?'−'+Math.abs(x):String(x);
 const nameStyle=name=>'style="color:'+COLORS[name]+'"';
 function showError(msg){toast.textContent=msg;toast.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.hidden=true,4000);}
+function syncOpening(s){
+  const me=s.players.find(p=>p.name===s.you);
+  const key=s.phase==='opening'&&me?.revealed===0?s.id+':'+s.round+':'+s.you:'';
+  if(key===openingKey)return;
+  openingKey=key;selectedOpening=[];
+  if(key){
+    try{
+      const saved=JSON.parse(sessionStorage.getItem('margusGolfOpening')||'null');
+      if(saved?.key===key&&Array.isArray(saved.indices)&&saved.indices.length<=3&&new Set(saved.indices).size===saved.indices.length&&saved.indices.every(i=>Number.isInteger(i)&&i>=0&&i<9))selectedOpening=saved.indices;
+    }catch{}
+  }else{sessionStorage.removeItem('margusGolfOpening');}
+}
+function toggleOpening(index){
+  if(!openingKey||!Number.isInteger(index)||index<0||index>8)return;
+  if(selectedOpening.includes(index))selectedOpening=selectedOpening.filter(i=>i!==index);
+  else if(selectedOpening.length<3)selectedOpening=[...selectedOpening,index];
+  sessionStorage.setItem('margusGolfOpening',JSON.stringify({key:openingKey,indices:selectedOpening}));render();
+}
+function celebrateNewMatches(previous,next){
+  if(!previous||previous.id!==next.id||previous.round!==next.round){
+    celebrations={};clearTimeout(celebrationTimer);return;
+  }
+  if(next.rev<=previous.rev||!next.players.length)return;
+  const key=p=>p.type+':'+p.cells.join(',');
+  const now=Date.now();
+  for(const p of next.players){
+    const old=previous.players.find(x=>x.name===p.name);
+    const before=new Set((old?.visible.patterns||[]).map(key));
+    const added=(p.visible.patterns||[]).filter(pattern=>!before.has(key(pattern)));
+    if(!added.length)continue;
+    const square=added.some(m=>m.type==='square'),first=added[0];
+    const label=square?'Four-card square! −20':added.length>1?'Multiple matches! 0 points each':'Matching '+first.type+'! 0 points';
+    celebrations[p.name]={label,square,cells:[...new Set(added.flatMap(m=>m.cells))],until:now+3200};
+  }
+  if(Object.keys(celebrations).length){
+    clearTimeout(celebrationTimer);celebrationTimer=setTimeout(()=>{celebrations={};render();},3300);
+  }
+}
 function receive(s){
   if(state&&s.instance===state.instance&&s.version<state.version)return;
   if(state&&s.id!==state.id)showFinalCards=false;
-  state=s;render();
+  celebrateNewMatches(state,s);syncOpening(s);state=s;render();
 }
 const events=new EventSource('/events?token='+encodeURIComponent(token));
 events.onmessage=e=>{live=true;receive(JSON.parse(e.data));};
@@ -28,7 +67,8 @@ async function send(type,arg,el){
   const data={token,type,id:state.id,round:state.round,rev:state.rev};
   if(type==='join')data.name=arg;
   if(type==='start')data.rounds=roundChoice;
-  if(type==='reveal'||type==='place')data.index=Number(arg);
+  if(type==='place')data.index=Number(arg);
+  if(type==='flip'){if(selectedOpening.length!==3)return;data.indices=[...selectedOpening];}
   if(type==='draw')data.source=arg;
   if(type==='lobby'&&state.phase!=='gameEnd'&&!confirm('End this game and return everyone to the lobby?'))return;
   pending=true;if(el){el.classList.add('pending');el.setAttribute('aria-busy','true');}
@@ -44,15 +84,17 @@ document.addEventListener('click',e=>{
   const el=e.target.closest('button[data-action]');if(!el||el.disabled||pending)return;
   const {action,arg}=el.dataset;
   if(action==='roundChoice'){roundChoice=Number(arg);render();return;}
+  if(action==='selectOpening'){toggleOpening(Number(arg));return;}
   if(action==='finalCards'){showFinalCards=!showFinalCards;render();return;}
   send(action,arg,el);
 });
-function card(c,{action='',arg='',key='',line=false,square=false,label='',enabled=true}={}){
+function card(c,{action='',arg='',key='',line=false,square=false,label='',enabled=true,owner='',selected=false,openingChoice=false,celebrate=false}={}){
   const active=!!action&&enabled&&!pending&&live,up=!!(c&&c.up&&c.v);
-  const content=c?(up?'<span class="rank">'+esc(c.v)+'</span><span class="suit">'+esc(c.s)+'</span>':'<span class="backmark" aria-hidden="true">◆</span>'):'Empty';
-  const classes='card'+(!c?' empty':up?(['♥','♦'].includes(c.s)?' red':''):' down')+(active?' available':'')+(square?' square':line?' line':'');
-  const title=label+(up?' '+c.v+' '+c.s:c?' face down':' empty')+(square?' — matching square':line?' — matching line':'');
-  return '<button class="'+classes+'" aria-label="'+esc(title)+'" '+attrs(action,arg,key,active)+'>'+content+(square?'<span class="match">−20</span>':line?'<span class="match">0</span>':'')+'</button>';
+  const mark=owner&&NAMES.includes(owner)?owner[0]:'◆';
+  const content=c?(up?'<span class="rank">'+esc(c.v)+'</span><span class="suit">'+esc(c.s)+'</span>':'<span class="backmark" aria-hidden="true">'+mark+'</span>'):'Empty';
+  const classes='card'+(!c?' empty':up?(['♥','♦'].includes(c.s)?' red':''):' down'+(owner?' back-'+owner.toLowerCase():''))+(active?' available':'')+(square?' square':line?' line':'')+(openingChoice?' opening-choice':'')+(selected?' picked':'')+(celebrate?' combo-spark':'');
+  const title=label+(up?' '+c.v+' '+c.s:c?' face down':' empty')+(square?' — matching square':line?' — matching line':'')+(selected?' — selected':'');
+  return '<button class="'+classes+'" aria-label="'+esc(title)+'" '+(openingChoice?'aria-pressed="'+selected+'" ':'')+attrs(action,arg,key,active)+'>'+content+(selected?'<span class="picked-check" aria-hidden="true">✓</span>':'')+(square?'<span class="match">−20</span>':line?'<span class="match">0</span>':'')+'</button>';
 }
 function lobby(){
   const me=state.you,host=me===state.host;
@@ -66,8 +108,8 @@ function board(){
   const active=me&&myTurn&&!held, canPlace=me&&myTurn&&(held?.owner===me||(!held&&!!state.discard));
   let heading,instruction,note='';
   if(opening){
-    heading=mine?'Opening reveal: '+mine.revealed+' of 3':'Opening reveal';
-    instruction=mine&&mine.revealed<3?'Choose three cards in your grid to turn face up.':'Waiting for the other players to reveal three cards.';
+    heading=mine&&mine.revealed===0?selectedOpening.length+' of 3 selected':'Opening cards confirmed';
+    instruction=mine&&mine.revealed===0?'Choose three cards. Click again to deselect, then click Flip.':'Waiting for the other players to confirm their three cards.';
   }else if(playing){
     heading=(myTurn?'Your turn':state.turn+'’s turn')+(state.finisher?' · Final turn':'');
     if(myTurn&&held)instruction='Click any card in your grid to replace it, or click the discard pile to discard the drawn card.';
@@ -80,7 +122,9 @@ function board(){
   }
   const pile=(c,label,action,arg,enabled,extra='',ariaLabel=label)=>'<div class="pile '+extra+'">'+card(c,{label:ariaLabel,action,arg,key:'pile-'+arg,enabled})+'<span>'+label+'</span></div>';
   let toolbar='<div class="toolbar"><div class="instructions"><strong>'+esc(heading)+'</strong><p>'+esc(instruction)+'</p>'+(note?'<p class="note">'+esc(note)+'</p>':'')+'<p id="reminder" class="note" hidden></p></div>';
-  if(playing||opening){
+  if(opening){
+    if(mine&&mine.revealed===0)toolbar+='<div class="opening-controls">'+button('Flip','flip','','action primary flip-button',selectedOpening.length===3)+'</div>';
+  }else if(playing){
     const drawCard=held?(held.card?{...held.card,up:true}:{up:false}):state.deckCount?{up:false}:null;
     const canDiscard=!!(myTurn&&held?.owner===me);
     toolbar+='<div class="piles">'+pile(drawCard,held?'Drawn ('+state.deckCount+' left)':'Draw ('+state.deckCount+')','draw','deck',!!active&&state.deckCount>0,held?'drawn':'')+pile(state.discard?{...state.discard,up:true}:null,canDiscard?'Discard here':'Discard',canDiscard?'discard':'','discard',canDiscard,'discard-pile',canDiscard?'Discard drawn card onto pile':'Discard pile')+'</div>';
@@ -90,14 +134,17 @@ function board(){
   toolbar+='</div>';
   const cards=state.players.map(p=>{
     const isMe=p.name===me,current=playing&&state.turn===p.name;
-    let subtitle=opening?(p.revealed===3?'Ready · 3/3 revealed':p.revealed+'/3 revealed'):ended?'Final round score':current?'Current turn · '+p.revealed+'/9 face up':p.revealed+'/9 face up';
+    let subtitle=opening?(p.revealed===3?'Ready · 3/3 revealed':isMe?selectedOpening.length+'/3 selected':'Choosing cards'):ended?'Final round score':current?'Current turn · '+p.revealed+'/9 face up':p.revealed+'/9 face up';
     if(!state.connected[p.name])subtitle+=' · Disconnected';
     if(playing&&state.finisher&&p.name===state.finisher)subtitle='Finished first';
     if(playing&&state.finisher&&p.name!==state.finisher&&!state.finalTurns.includes(p.name))subtitle='Final turn complete';
-    return '<section class="player '+(current?'current':'')+'" aria-label="'+p.name+'’s cards"><div class="playerhead"><h2 '+nameStyle(p.name)+'>'+p.name+(isMe?' <small>(you)</small>':'')+'</h2><div class="scores"><span class="score"><small>'+ (ended?'Round':'Visible')+'</small> '+signed(p.visible.points)+'</span><span class="score"><small>Total</small> '+signed(state.totals[p.name])+'</span></div></div><div class="playerstate">'+esc(subtitle)+'</div><div class="cards">'+p.cards.map((c,i)=>{
-      const reveal=opening&&isMe&&p.revealed<3&&!c.up;
+    const combo=celebrations[p.name]?.until>Date.now()?celebrations[p.name]:null;
+    return '<section class="player '+(current?'current':'')+(combo?' celebrating':'')+(combo?.square?' square-celebration':'')+'" aria-label="'+p.name+'’s cards"><div class="playerhead"><h2 '+nameStyle(p.name)+'>'+p.name+(isMe?' <small>(you)</small>':'')+'</h2><div class="scores"><span class="score"><small>'+ (ended?'Round':'Visible')+'</small> '+signed(p.visible.points)+'</span><span class="score"><small>Total</small> '+signed(state.totals[p.name])+'</span></div></div><div class="playerstate '+(combo?'combo-message':'')+'" '+(combo?'role="status" title="'+esc(combo.label)+'"':'')+'>'+esc(combo?combo.label:subtitle)+'</div><div class="cards">'+p.cards.map((c,i)=>{
+      const choosing=opening&&isMe&&p.revealed===0&&!c.up;
+      const selected=choosing&&selectedOpening.includes(i);
+      const reveal=choosing&&(selected||selectedOpening.length<3);
       const replace=!!canPlace&&isMe;
-      return card(c,{action:reveal?'reveal':replace?'place':'',arg:i,key:p.name+'-card-'+i,line:p.visible.lineCells.includes(i),square:p.visible.squareCells.includes(i),label:p.name+' row '+(Math.floor(i/3)+1)+' column '+(i%3+1)});
+      return card(c,{action:reveal?'selectOpening':replace?'place':'',arg:i,key:p.name+'-card-'+i,owner:p.name,openingChoice:choosing,selected,celebrate:!!combo&&combo.cells.includes(i),line:p.visible.lineCells.includes(i),square:p.visible.squareCells.includes(i),label:p.name+' row '+(Math.floor(i/3)+1)+' column '+(i%3+1)});
     }).join('')+'</div></section>';
   }).join('');
   return toolbar+'<div class="board">'+cards+'</div><div class="footnote">Matching row, column or diagonal: 0 points · Matching adjacent 2 × 2 square: −20 · Lowest total wins</div>';

@@ -26,15 +26,30 @@ test('hidden matching ranks do not count and unrelated cards retain points',()=>
 function opening(g){
   g.start(6);assert.equal(g.deck.length,24);assert.equal(g.phase,'opening');
   assert.ok(g.players.every(p=>p.cards.every(c=>!c.up)));
-  for(const n of NAMES)for(const i of [0,4,8])g.reveal(n,i);
+  for(const n of NAMES)g.flip(n,[0,4,8]);
   assert.equal(g.phase,'playing');assert.equal(g.view('Brad').players[0].revealed,3);
 }
-test('three independently chosen opening reveals; fourth reveal and draw before opening reject',()=>{
-  const g=new Game();g.start(9);assert.throws(()=>g.draw('Brad','deck'));g.reveal('Brad',0);
-  assert.throws(()=>g.reveal('Brad',0));g.reveal('Brad',4);g.reveal('Brad',8);assert.throws(()=>g.reveal('Brad',1));
-  for(const n of ['Jarrett','Quinn'])for(const i of [1,2,3])g.reveal(n,i);
-  assert.equal(g.phase,'playing');assert.equal(g.players[0].cards.filter(c=>c.up).length,3);
+test('opening flip is all-or-nothing, three distinct indices, private until confirmed',()=>{
+  const g=new Game();g.start(9);
+  assert.throws(()=>g.draw('Brad','deck'));
+  for(const invalid of [null,[],[0,1],[0,0,1],[0,1,2,3],[0,1,9],[0,1,'2']]){
+    assert.throws(()=>g.flip('Brad',invalid));assert.ok(g.players[0].cards.every(c=>!c.up));
+  }
+  assert.ok(g.view('Brad').players.every(p=>p.cards.every(c=>c.v===undefined)));
+  g.flip('Brad',[0,4,8]);
+  assert.equal(g.view('Quinn').players[0].revealed,3);
+  assert.equal(g.phase,'opening');
+  assert.throws(()=>g.flip('Brad',[1,2,3]));
+  g.flip('Quinn',[1,2,3]);assert.equal(g.phase,'opening');
+  g.flip('Jarrett',[1,2,3]);assert.equal(g.phase,'playing');
+  assert.equal(g.players[0].cards.filter(c=>c.up).length,3);
   assert.equal(g.view('Brad').players[1].cards[0].v,undefined);
+  assert.throws(()=>g.flip('Brad',[0,1,2]));
+});
+test('visible combo descriptors identify precisely which matching cards should celebrate',()=>{
+  const line=score(combo([0,4,8]));assert.deepEqual(line.patterns,[{type:'diagonal',cells:[0,4,8]}]);
+  const square=score(combo([4,5,7,8]));assert.deepEqual(square.patterns,[{type:'square',cells:[4,5,7,8]}]);
+  const c=combo([0,4,8]);c[0].up=false;assert.deepEqual(score(c).patterns,[]);
 });
 test('grid click immediately swaps top discard for any own card, including face-up cards',()=>{
   const g=new Game();opening(g);
@@ -83,7 +98,7 @@ test('last deck card can be resolved, then round scores without recycling discar
 for(const rounds of [6,9])test('complete '+rounds+'-round games with card conservation and stats',()=>{
   const g=new Game();g.start(rounds);
   for(let r=1;r<=rounds;r++){
-    for(const n of NAMES)for(let i=0;i<3;i++)g.reveal(n,i);
+    for(const n of NAMES)g.flip(n,[0,1,2]);
     let turns=0;
     while(g.phase==='playing'){
       assert.ok(turns++<100);

@@ -43,7 +43,17 @@ test('three network clients: join, live synchronization, reconnect, six-round re
     let playing=[brad,jarrett,quinn];
     for(let round=1;round<=6;round++){
       await wait(()=>playing.every(c=>c.state.phase==='opening'&&c.state.round===round));
-      for(const c of playing){for(const index of [0,4,8])await action(c,'reveal',{index});}
+      if(round===1){
+        await action(brad,'flip',{indices:[0,0,1]},400);
+        assert.equal(brad.state.players[0].revealed,0);
+        await action(brad,'flip',{indices:[0,4,8]});
+        await wait(()=>playing.every(c=>c.state.players[0].revealed===3));
+        assert.ok(playing.every(c=>c.state.phase==='opening'));
+        await action(brad,'flip',{indices:[1,2,3]},400);
+        await Promise.all([action(jarrett,'flip',{indices:[0,4,8]}),action(playing[2],'flip',{indices:[0,4,8]})]);
+      }else{
+        await Promise.all(playing.map(c=>action(c,'flip',{indices:[0,4,8]})));
+      }
       await wait(()=>playing.every(c=>c.state.phase==='playing'));
       for(const c of playing){assert.equal(c.state.players.length,3);assert.ok(c.state.players.every(p=>p.cards.length===9&&p.revealed===3));}
       if(round===1){

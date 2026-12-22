@@ -15,7 +15,9 @@ the previous connection has closed. Only one connection per name is allowed.
 
 RULES
 - Fresh shuffled standard 52-card deck each round; no jokers.
-- Nine face-down cards per player. Each selects any three to reveal.
+- Nine face-down cards per player. Each selects three, can deselect any
+  before confirmation, and presses Flip to reveal them together. Play begins
+  only once all three players confirm.
 - At the start of a turn, click any of your nine cards to replace it with
   the top discard in one step. The replaced card lands face up on the discard pile.
 - Or click the center deck to reveal a new card privately. Then click any
