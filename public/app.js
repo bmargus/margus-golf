@@ -88,12 +88,25 @@ document.addEventListener('click',e=>{
   if(action==='finalCards'){showFinalCards=!showFinalCards;render();return;}
   send(action,arg,el);
 });
+const SUIT_FILES={'♠':'spades','♥':'hearts','♦':'diamonds','♣':'clubs'};
+const RANK_FILES={A:'ace',J:'jack',Q:'queen',K:'king'};
+const FAMILY_JACKS={'♠':{name:'Quinn',position:'left'},'♥':{name:'Jarrett',position:'right'}};
+function familyJack(c){return c?.v==='J'?FAMILY_JACKS[c.s]:null;}
+function faceContent(c){
+  const jack=familyJack(c);
+  if(jack){
+    const index='<span class="custom-index"><b>J</b><span>'+esc(c.s)+'</span></span>';
+    return '<span class="custom-card-face" aria-hidden="true">'+index+'<span class="custom-portrait portrait-'+jack.position+'"></span><span class="custom-name">'+jack.name+'</span><span class="custom-index lower-index"><b>J</b><span>'+esc(c.s)+'</span></span></span>';
+  }
+  const rank=RANK_FILES[c.v]||c.v,suit=SUIT_FILES[c.s];
+  return '<span class="face-fallback" aria-hidden="true">'+esc(c.v)+esc(c.s)+'</span><img class="standard-face" src="/cards/'+esc(rank)+'_of_'+esc(suit)+'.webp" alt="" draggable="false" decoding="async">';
+}
 function card(c,{action='',arg='',key='',line=false,square=false,label='',enabled=true,owner='',selected=false,openingChoice=false,celebrate=false}={}){
   const active=!!action&&enabled&&!pending&&live,up=!!(c&&c.up&&c.v);
   const mark=owner&&NAMES.includes(owner)?owner[0]:'◆';
-  const content=c?(up?'<span class="rank">'+esc(c.v)+'</span><span class="suit">'+esc(c.s)+'</span>':'<span class="backmark" aria-hidden="true">'+mark+'</span>'):'Empty';
-  const classes='card'+(!c?' empty':up?(['♥','♦'].includes(c.s)?' red':''):' down'+(owner?' back-'+owner.toLowerCase():''))+(active?' available':'')+(square?' square':line?' line':'')+(openingChoice?' opening-choice':'')+(selected?' picked':'')+(celebrate?' combo-spark':'');
-  const title=label+(up?' '+c.v+' '+c.s:c?' face down':' empty')+(square?' — matching square':line?' — matching line':'')+(selected?' — selected':'');
+  const content=c?(up?faceContent(c):'<span class="backmark" aria-hidden="true">'+mark+'</span>'):'Empty';
+  const classes='card'+(!c?' empty':up?(' face'+(['♥','♦'].includes(c.s)?' red':'')+(familyJack(c)?' family-jack':'')):' down'+(owner?' back-'+owner.toLowerCase():''))+(active?' available':'')+(square?' square':line?' line':'')+(openingChoice?' opening-choice':'')+(selected?' picked':'')+(celebrate?' combo-spark':'');
+  const title=label+(up?' '+c.v+' '+c.s+(familyJack(c)?' — '+familyJack(c).name:''):c?' face down':' empty')+(square?' — matching square':line?' — matching line':'')+(selected?' — selected':'');
   return '<button class="'+classes+'" aria-label="'+esc(title)+'" '+(openingChoice?'aria-pressed="'+selected+'" ':'')+attrs(action,arg,key,active)+'>'+content+(selected?'<span class="picked-check" aria-hidden="true">✓</span>':'')+(square?'<span class="match">−20</span>':line?'<span class="match">0</span>':'')+'</button>';
 }
 function lobby(){
@@ -120,7 +133,7 @@ function board(){
     heading='Round '+state.round+' complete';
     instruction=state.log+' All cards have been revealed.';
   }
-  const pile=(c,label,action,arg,enabled,extra='',ariaLabel=label)=>'<div class="pile '+extra+'">'+card(c,{label:ariaLabel,action,arg,key:'pile-'+arg,enabled})+'<span>'+label+'</span></div>';
+  const pile=(c,label,action,arg,enabled,extra='',ariaLabel=label)=>'<div class="pile '+extra+'">'+card(c,{label:ariaLabel,action,arg,key:'pile-'+arg,enabled})+'<span>'+esc(label)+(c?.up&&c.v?' · <b class="pile-value">'+esc(c.v+c.s)+'</b>':'')+'</span></div>';
   let toolbar='<div class="toolbar"><div class="instructions"><strong>'+esc(heading)+'</strong><p>'+esc(instruction)+'</p>'+(note?'<p class="note">'+esc(note)+'</p>':'')+'<p id="reminder" class="note" hidden></p></div>';
   if(opening){
     if(mine&&mine.revealed===0)toolbar+='<div class="opening-controls">'+button('Flip','flip','','action primary flip-button',selectedOpening.length===3)+'</div>';

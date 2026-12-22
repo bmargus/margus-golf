@@ -33,3 +33,26 @@
 @media(max-width:650px){.card.down[class*="back-"]::before{inset:5%}.card.down[class*="back-"] .backmark{font-size:clamp(10px,3.4vw,16px);width:57%}.opening-controls{padding:0}.flip-button{min-height:34px;font-size:17px}.picked-check{right:1px;top:1px}.card.down.opening-choice.picked{border-width:2px}}
 @media(max-height:540px) and (min-width:651px){.flip-button{min-height:36px;font-size:18px}}
 @media(prefers-reduced-motion:reduce){.card.combo-spark{animation:none}}
+
+/* Traditional faces, fitted within the existing full-size clickable card slots. */
+.card.face{background:#fff;padding:0;container-type:size;isolation:isolate}
+.standard-face{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:white;pointer-events:none;z-index:1}
+.face-fallback{font-family:Georgia,serif;font-size:clamp(14px,min(4vw,6vh),50px);font-weight:800;pointer-events:none}
+.card.face.available:hover{filter:brightness(.96);box-shadow:0 0 0 2px var(--gold)}
+.card.face.line{border-color:#41b878}
+.card.face.square{border-color:#e2ae3c}
+.card.face.line .standard-face,.card.face.square .standard-face{background:transparent}
+.card.face .match{z-index:3;box-shadow:0 0 0 1px #ffffffc0}
+.custom-card-face{color:inherit;position:absolute;inset:0;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2%;pointer-events:none;z-index:1}
+.custom-index{position:absolute;top:3%;left:3%;display:flex;flex-direction:column;align-items:center;font-size:clamp(10px,min(21cqw,17cqh),32px);font-family:Arial,sans-serif;line-height:.84;font-weight:800;letter-spacing:-.06em}
+.custom-index span{font-size:.8em;line-height:1}
+.custom-index.lower-index{top:auto;left:auto;right:3%;bottom:3%;transform:rotate(180deg)}
+.custom-portrait{display:block;width:min(81%,65cqh);aspect-ratio:1;border:1.5px solid #2d251b;border-radius:4%;background-image:url('/cards/family-jacks.webp?v=family-faces');background-size:200% 100%;background-repeat:no-repeat;background-color:#fbf1d6}
+.custom-portrait.portrait-left{background-position:left center}
+.custom-portrait.portrait-right{background-position:right center}
+.custom-name{font-family:Georgia,serif;font-weight:900;letter-spacing:.025em;line-height:1.15;text-transform:none;font-size:clamp(9px,min(15cqw,11cqh),25px);color:#1c241d;text-align:center;max-width:92%}
+.pile .card{width:clamp(47px,8.5vh,80px);height:clamp(65px,12vh,112px)}
+.pile-value{color:#fffdf4;font-weight:800}
+.pile .card.family-jack .custom-name{font-size:clamp(8px,12cqw,14px)}
+@media(max-width:650px){.custom-index{font-size:clamp(9px,20cqw,15px)}.custom-name{font-size:clamp(7px,16cqw,13px)}.custom-portrait{width:88%}.pile .card{width:44px;height:61px}}
+@media(max-height:540px) and (min-width:651px){.pile .card{width:36px;height:50px}.custom-index{font-size:clamp(9px,min(20cqw,17cqh),19px)}}

@@ -31,6 +31,14 @@ test('three network clients: join, live synchronization, reconnect, six-round re
   }
   try{
     await new Promise((resolve,reject)=>{server.stdout.on('data',d=>{if(String(d).includes('ready'))resolve();});server.once('exit',code=>reject(Error('Server exited '+code)));server.stderr.on('data',d=>console.error(String(d)));});
+    for(const asset of ['ace_of_spades.webp','king_of_hearts.webp','family-jacks.webp']){
+      const image=await fetch(base+'/cards/'+asset);
+      assert.equal(image.status,200);assert.equal(image.headers.get('content-type'),'image/webp');
+      const bytes=Buffer.from(await image.arrayBuffer());
+      assert.equal(bytes.subarray(0,4).toString(),'RIFF');assert.equal(bytes.subarray(8,12).toString(),'WEBP');
+    }
+    assert.equal((await fetch(base+'/cards/jack_of_spades.webp')).status,404);
+    assert.equal((await fetch(base+'/cards/IMG_2243.jpg')).status,404);
     const brad=connect(),jarrett=connect(),quinn=connect();
     await wait(()=>[brad,jarrett,quinn].every(c=>c.state));
     await action(brad,'join',{name:'Brad'});await action(jarrett,'join',{name:'Jarrett'});await action(quinn,'join',{name:'Quinn'});

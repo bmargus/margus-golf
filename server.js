@@ -53,7 +53,7 @@ function act(token,a){
   }else throw new Error('Unknown action.');
 }
 const publicFiles={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/style.css':'style.css'};
-const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'};
+const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp'};
 const server=http.createServer(async (req,res)=>{
   const url=new URL(req.url,'http://localhost');
   if(req.method==='GET'&&url.pathname==='/events'){
@@ -77,9 +77,12 @@ const server=http.createServer(async (req,res)=>{
     return;
   }
   if(req.method==='GET'&&url.pathname==='/health')return json(res,200,{ok:true});
-  if(req.method==='GET'&&publicFiles[url.pathname]){
-    const file=path.join(__dirname,'public',publicFiles[url.pathname]);
-    res.writeHead(200,{'Content-Type':types[path.extname(file)],'Cache-Control':'no-cache'});
+  const cardFile=/^\/cards\/(family-jacks|(?:ace|[2-9]|10|jack|queen|king)_of_(?:clubs|diamonds|hearts|spades))\.webp$/.test(url.pathname)?url.pathname.slice(1):null;
+  const staticFile=publicFiles[url.pathname]||cardFile;
+  if(req.method==='GET'&&staticFile){
+    const file=path.join(__dirname,'public',staticFile);
+    if(!fs.existsSync(file)){res.writeHead(404);res.end('Not found');return;}
+    res.writeHead(200,{'Content-Type':types[path.extname(file)],'Cache-Control':cardFile?'public, max-age=86400':'no-cache'});
     fs.createReadStream(file).pipe(res);return;
   }
   res.writeHead(404);res.end('Not found');

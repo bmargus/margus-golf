@@ -58,3 +58,33 @@ test('opening UI: private reversible selections, exact Flip payload, confirmatio
   assert.equal(game.phase,'playing');assert.doesNotMatch(app.innerHTML,/flip-button/);
   assert.match(app.innerHTML,/Your turn/);
 });
+
+test('face-up cards use classic artwork and only the two designated jacks have family portraits',()=>{
+  const app={className:'',innerHTML:''},controls={innerHTML:''},toast={hidden:true};
+  const context=vm.createContext({
+    document:{getElementById:id=>({app,'header-controls':controls,toast}[id]||null),addEventListener(){},activeElement:null,querySelectorAll:()=>[]},
+    sessionStorage:{getItem:()=>null,setItem(){},removeItem(){}},
+    crypto:webcrypto,EventSource:class {},setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,console
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'public/app.js'),'utf8'),context);
+  const ranks=['A','2','3','4','5','6','7','8','9','10','J','Q','K'],suits=['♠','♥','♦','♣'];
+  let custom=0,standard=0;
+  for(const v of ranks)for(const s of suits){
+    const contents=vm.runInContext('card('+JSON.stringify({v,s,up:true})+')',context);
+    if(v==='J'&&(s==='♠'||s==='♥')){
+      custom++;
+      assert.match(contents,new RegExp('custom-name">'+(s==='♠'?'Quinn':'Jarrett')+'<'));
+      assert.match(contents,new RegExp(s==='♠'?'portrait-left':'portrait-right'));
+      assert.match(contents,/<b>J<\/b>/);
+    }else{
+      standard++;
+      const asset=contents.match(/src="\/cards\/([^"]+\.webp)"/)[1];
+      const f=path.join(__dirname,'public/cards',asset);assert.ok(fs.existsSync(f),asset+' missing');
+      assert.ok(fs.statSync(f).size>1000);
+    }
+    const down=vm.runInContext('card('+JSON.stringify({v,s,up:false})+')',context);
+    assert.doesNotMatch(down,/standard-face|custom-portrait|custom-name/);
+  }
+  assert.equal(standard,50);assert.equal(custom,2);
+  assert.ok(fs.statSync(path.join(__dirname,'public/cards/family-jacks.webp')).size>1000);
+});
