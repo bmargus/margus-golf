@@ -58,3 +58,14 @@
 .pile .card.family-jack .custom-name{font-size:clamp(8px,12cqw,14px)}
 @media(max-width:650px){.custom-index{font-size:clamp(9px,20cqw,15px)}.custom-name{font-size:clamp(7px,16cqw,13px)}.custom-portrait{width:88%}.pile .card{width:44px;height:61px}}
 @media(max-height:540px) and (min-width:651px){.pile .card{width:36px;height:50px}.custom-index{font-size:clamp(9px,min(20cqw,17cqh),19px)}}
+
+/* Opening title screen: the illustration is absent from the three-player board. */
+.header-right{display:flex;align-items:center;justify-content:flex-end;gap:clamp(5px,1vw,14px);min-width:0}
+#theme-toggle{white-space:nowrap;color:var(--gold);border-color:#b6a467;min-height:32px}
+#theme-toggle[hidden]{display:none}
+#app.lobby-splash{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);align-items:center;gap:clamp(16px,3vw,40px);max-width:1120px;min-height:calc(100dvh - clamp(42px,7dvh,62px));padding:clamp(12px,3vw,32px)}
+.lobby-splash .lobby{margin:0;max-width:none;min-width:0;width:100%;padding:clamp(15px,2.4vw,29px);gap:clamp(12px,2.3vh,22px)}
+.lobby-art{width:100%;min-width:0;display:flex;justify-content:center;align-items:center}
+.lobby-art img{width:100%;height:auto;max-height:calc(100dvh - 100px);object-fit:contain;border-radius:12px;box-shadow:0 12px 42px #0005;border:2px solid #e7d9ae}
+@media(max-width:760px){#app.lobby-splash{grid-template-columns:minmax(0,1fr);min-height:0;gap:12px;max-width:540px;margin:0 auto;padding:12px}.lobby-art img{width:auto;max-width:100%;max-height:30dvh}.lobby-splash .lobby{gap:12px;padding:16px}.lobby-splash .choice{min-height:54px}.header-right{gap:4px}#theme-toggle{font-size:10px;min-height:29px;padding:3px 6px}#header-controls{gap:5px}}
+@media(max-height:580px) and (min-width:761px){#app.lobby-splash{min-height:0}.lobby-splash .lobby{padding:10px;gap:8px}.lobby-splash .choice{min-height:48px}}

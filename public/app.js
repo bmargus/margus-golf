@@ -3,6 +3,50 @@ const NAMES=['Brad','Jarrett','Quinn'];
 const COLORS={Brad:'#87c4ff',Jarrett:'#ffadad',Quinn:'#a3e9a9'};
 const app=document.getElementById('app'), controls=document.getElementById('header-controls');
 const toast=document.getElementById('toast');
+const theme=document.getElementById('theme-song'),themeToggle=document.getElementById('theme-toggle');
+let themeWindow=false,themeMuted=sessionStorage.getItem('margusGolfMusicMuted')==='yes',themeFade=null;
+const themeVolume=.75;
+function updateThemeControl(){
+  if(!themeToggle||!theme)return;
+  themeToggle.hidden=!themeWindow;
+  const playing=!theme.paused&&!themeMuted;
+  themeToggle.textContent=playing?'♪ Pause theme':'♪ Play theme';
+  themeToggle.setAttribute('aria-label',playing?'Pause opening theme music':'Play opening theme music');
+}
+function startTheme(){
+  if(!theme||!themeWindow||themeMuted||!theme.paused)return;
+  theme.volume=themeVolume;
+  try{Promise.resolve(theme.play()).then(updateThemeControl).catch(updateThemeControl);}catch{updateThemeControl();}
+}
+function stopTheme(fade=true){
+  if(!theme)return;
+  if(themeFade!==null){clearInterval(themeFade);themeFade=null;}
+  const finish=()=>{theme.pause();try{theme.currentTime=0;}catch{}theme.volume=themeVolume;updateThemeControl();};
+  if(!fade||theme.paused){finish();return;}
+  let step=0;const volume=theme.volume;
+  themeFade=setInterval(()=>{
+    step++;theme.volume=Math.max(0,volume*(1-step/10));
+    if(step>=10){clearInterval(themeFade);themeFade=null;finish();}
+  },80);
+}
+function syncTheme(s){
+  const next=s.phase==='lobby'||(s.phase==='opening'&&s.round===1);
+  if(next===themeWindow)return;
+  themeWindow=next;
+  if(next){if(themeFade!==null){clearInterval(themeFade);themeFade=null;}if(theme)theme.volume=themeVolume;startTheme();}
+  else stopTheme();
+  updateThemeControl();
+}
+if(theme&&themeToggle){
+  for(const event of ['play','pause','ended'])theme.addEventListener(event,updateThemeControl);
+  themeToggle.addEventListener('click',()=>{
+    if(!themeWindow)return;
+    themeMuted=!theme.paused&&!themeMuted;
+    sessionStorage.setItem('margusGolfMusicMuted',themeMuted?'yes':'no');
+    if(themeMuted)theme.pause();else startTheme();
+    updateThemeControl();
+  });
+}
 const escapeHTML=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let token=sessionStorage.getItem('margusGolfToken');
 if(!token){token=Array.from(crypto.getRandomValues(new Uint8Array(24)),x=>x.toString(16).padStart(2,'0')).join('');sessionStorage.setItem('margusGolfToken',token);}
@@ -57,7 +101,7 @@ function celebrateNewMatches(previous,next){
 function receive(s){
   if(state&&s.instance===state.instance&&s.version<state.version)return;
   if(state&&s.id!==state.id)showFinalCards=false;
-  celebrateNewMatches(state,s);syncOpening(s);state=s;render();
+  celebrateNewMatches(state,s);syncOpening(s);state=s;syncTheme(s);render();
 }
 const events=new EventSource('/events?token='+encodeURIComponent(token));
 events.onmessage=e=>{live=true;receive(JSON.parse(e.data));};
@@ -83,6 +127,7 @@ async function send(type,arg,el){
 document.addEventListener('click',e=>{
   const el=e.target.closest('button[data-action]');if(!el||el.disabled||pending)return;
   const {action,arg}=el.dataset;
+  if(themeWindow)startTheme();
   if(action==='roundChoice'){roundChoice=Number(arg);render();return;}
   if(action==='selectOpening'){toggleOpening(Number(arg));return;}
   if(action==='finalCards'){showFinalCards=!showFinalCards;render();return;}
@@ -109,6 +154,7 @@ function card(c,{action='',arg='',key='',line=false,square=false,label='',enable
   const title=label+(up?' '+c.v+' '+c.s+(familyJack(c)?' — '+familyJack(c).name:''):c?' face down':' empty')+(square?' — matching square':line?' — matching line':'')+(selected?' — selected':'');
   return '<button class="'+classes+'" aria-label="'+esc(title)+'" '+(openingChoice?'aria-pressed="'+selected+'" ':'')+attrs(action,arg,key,active)+'>'+content+(selected?'<span class="picked-check" aria-hidden="true">✓</span>':'')+(square?'<span class="match">−20</span>':line?'<span class="match">0</span>':'')+'</button>';
 }
+function lobbyArt(){return '<div class="lobby-art"><img src="/media/golf-cart.webp?v=golf-theme" alt="Cartoon of Jarrett and Quinn riding in a golf cart while Brad swings a golf club." width="900" height="600"></div>'; }
 function lobby(){
   const me=state.you,host=me===state.host;
   if(!me)return '<section class="lobby"><h2>Choose your name</h2><div class="choices">'+NAMES.map(n=>button('<strong '+nameStyle(n)+'>'+n+'</strong>'+(!state.connected[n]?'':'<span>Connected</span>'),'join',n,'action choice',!state.connected[n],'join-'+n)).join('')+'</div><p>Each player joins from his own device.</p></section>';
@@ -197,7 +243,7 @@ function render(){
   if(!state){app.className='';app.innerHTML='<section class="lobby"><h2>Connecting…</h2><p>Connecting to the shared game table.</p></section>';controls.innerHTML='';return;}
   controls.innerHTML=(state.you?'<span>'+esc(state.you)+'</span>':'')+(state.round?'<span>Round '+state.round+'/'+state.rounds+'</span>':'')+(!live?'<span>Reconnecting…</span>':'')+(state.you&&state.you===state.host&&state.phase!=='lobby'?button('Quit','lobby','','action danger small',true,'quit'):'');
   const gameEnd=state.phase==='gameEnd'&&!showFinalCards;
-  if(!state.you||state.phase==='lobby'){app.className='';app.innerHTML=lobby();}
+  if(!state.you||state.phase==='lobby'){app.className='lobby-splash';app.innerHTML=lobbyArt()+lobby();}
   else if(gameEnd){app.className='results';app.innerHTML=results();}
   else {app.className='game';app.innerHTML=board();}
   if(focused){const next=[...document.querySelectorAll('[data-key]')].find(el=>el.dataset.key===focused);if(next&&!next.disabled)next.focus({preventScroll:true});}

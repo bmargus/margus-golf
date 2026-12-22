@@ -52,8 +52,8 @@ function act(token,a){
     requireRule(name===host,'Only the host can return to the lobby.');game.reset();
   }else throw new Error('Unknown action.');
 }
-const publicFiles={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/style.css':'style.css'};
-const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp'};
+const publicFiles={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/style.css':'style.css','/media/golf-cart.webp':'media/golf-cart.webp','/media/theme.mp3':'media/theme.mp3'};
+const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp','.mp3':'audio/mpeg'};
 const server=http.createServer(async (req,res)=>{
   const url=new URL(req.url,'http://localhost');
   if(req.method==='GET'&&url.pathname==='/events'){
@@ -79,11 +79,28 @@ const server=http.createServer(async (req,res)=>{
   if(req.method==='GET'&&url.pathname==='/health')return json(res,200,{ok:true});
   const cardFile=/^\/cards\/(family-jacks|colton-jack|cade-jack|(?:ace|[2-9]|10|jack|queen|king)_of_(?:clubs|diamonds|hearts|spades))\.webp$/.test(url.pathname)?url.pathname.slice(1):null;
   const staticFile=publicFiles[url.pathname]||cardFile;
-  if(req.method==='GET'&&staticFile){
+  if((req.method==='GET'||req.method==='HEAD')&&staticFile){
     const file=path.join(__dirname,'public',staticFile);
     if(!fs.existsSync(file)){res.writeHead(404);res.end('Not found');return;}
-    res.writeHead(200,{'Content-Type':types[path.extname(file)],'Cache-Control':cardFile?'public, max-age=86400':'no-cache'});
-    fs.createReadStream(file).pipe(res);return;
+    const size=fs.statSync(file).size;
+    const isAudio=path.extname(file)==='.mp3';
+    const headers={'Content-Type':types[path.extname(file)],'Cache-Control':cardFile||url.pathname.startsWith('/media/')?'public, max-age=86400':'no-cache','Content-Length':size};
+    if(isAudio){
+      headers['Accept-Ranges']='bytes';
+      const range=req.headers.range;
+      if(range){
+        const match=range.match(/^bytes=(\d*)-(\d*)$/);
+        let start=match?.[1]?Number(match[1]):match?.[2]?Math.max(0,size-Number(match[2])):NaN;
+        let end=match?.[1]&&match[2]?Math.min(size-1,Number(match[2])):size-1;
+        if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||start>=size||end<start){
+          res.writeHead(416,{'Content-Range':'bytes */'+size});res.end();return;
+        }
+        res.writeHead(206,{...headers,'Content-Length':end-start+1,'Content-Range':'bytes '+start+'-'+end+'/'+size});
+        if(req.method==='HEAD')res.end();else fs.createReadStream(file,{start,end}).pipe(res);return;
+      }
+    }
+    res.writeHead(200,headers);
+    if(req.method==='HEAD')res.end();else fs.createReadStream(file).pipe(res);return;
   }
   res.writeHead(404);res.end('Not found');
 });

@@ -89,3 +89,34 @@ test('face-up cards use classic artwork and all four jacks have distinct family 
   assert.equal(standard,48);assert.equal(custom,4);
   for(const asset of ['family-jacks.webp','colton-jack.webp','cade-jack.webp'])assert.ok(fs.statSync(path.join(__dirname,'public/cards',asset)).size>1000);
 });
+
+test('theme plays during lobby and first opening only, supports manual pause, and fades into play',async()=>{
+  const app={className:'',innerHTML:''},controls={innerHTML:''},toast={hidden:true};
+  let playCalls=0,pauseCalls=0,blocked=true,clickTheme;
+  const music={paused:true,volume:1,currentTime:0,addEventListener(){},play(){
+    playCalls++;
+    if(blocked)return Promise.reject(new Error('Blocked by autoplay policy'));
+    this.paused=false;return Promise.resolve();
+  },pause(){pauseCalls++;this.paused=true;}};
+  const toggle={hidden:true,addEventListener(type,fn){clickTheme=fn;},setAttribute(){},textContent:''};
+  const store=new Map(),timers=new Map();let timerId=0;
+  const ctx=vm.createContext({
+    document:{getElementById:id=>({app,'header-controls':controls,toast,'theme-song':music,'theme-toggle':toggle}[id]||null),addEventListener(){},activeElement:null,querySelectorAll:()=>[]},
+    sessionStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},
+    crypto:webcrypto,EventSource:class{},setTimeout:()=>1,clearTimeout(){},setInterval:(fn,delay)=>{const id=++timerId;timers.set(id,{fn,delay});return id;},clearInterval:id=>timers.delete(id),console
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'public/app.js'),'utf8'),ctx);
+  const phase=(phase,round=0)=>vm.runInContext('syncTheme('+JSON.stringify({phase,round})+')',ctx);
+  phase('lobby');await new Promise(setImmediate);
+  assert.equal(playCalls,1);assert.equal(music.paused,true);assert.equal(toggle.hidden,false);assert.match(toggle.textContent,/Play theme/);
+  blocked=false;clickTheme();await new Promise(setImmediate);assert.equal(music.paused,false);
+  phase('opening',1);assert.equal(playCalls,2);assert.equal(music.paused,false);
+  clickTheme();assert.equal(music.paused,true);assert.equal(store.get('margusGolfMusicMuted'),'yes');
+  clickTheme();await new Promise(setImmediate);assert.equal(music.paused,false);assert.equal(store.get('margusGolfMusicMuted'),'no');
+  phase('playing',1);assert.equal(toggle.hidden,true);
+  const fade=[...timers.values()].find(x=>x.delay===80);assert.ok(fade);
+  for(let i=0;i<5;i++)fade.fn();assert.ok(music.volume<.5);assert.equal(music.paused,false);
+  for(let i=0;i<5;i++)fade.fn();assert.equal(music.paused,true);assert.equal(music.currentTime,0);
+  phase('opening',2);assert.equal(music.paused,true);assert.equal(toggle.hidden,true);
+  phase('lobby');assert.equal(music.paused,false);assert.equal(toggle.hidden,false);assert.equal(playCalls,4);
+});

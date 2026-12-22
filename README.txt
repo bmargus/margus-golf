@@ -46,3 +46,10 @@ The four Jack cards feature original custom family portraits: Quinn (spades),
 Jarrett (hearts), Colton (clubs) and Cade (diamonds), based on supplied photos.
 The original photos are not served by the game. All four customized jacks
 retain their ordinary ten-point value.
+
+OPENING THEME
+The supplied Margus Golf song plays from the lobby through the first-round opening flips,
+then fades out when the first turn starts. Browsers that block autoplay
+start playback when a player selects a name or presses Play theme. Pause
+the theme independently on each device. The original song is served as MP3.
+The lobby includes an original colorful family golf-cart illustration.

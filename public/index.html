@@ -4,15 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Margus Golf</title>
-<link rel="stylesheet" href="/style.css?v=four-jacks">
+<link rel="stylesheet" href="/style.css?v=golf-theme">
 </head>
 <body>
 <header id="header">
   <h1>Margus Golf</h1>
-  <div id="header-controls"></div>
+  <div class="header-right"><button id="theme-toggle" class="action quiet small" type="button" hidden>♪ Play theme</button><div id="header-controls"></div></div>
 </header>
 <main id="app" aria-label="Margus Golf game"></main>
 <div id="toast" role="alert" hidden></div>
-<script src="/app.js?v=four-jacks"></script>
+<audio id="theme-song" src="/media/theme.mp3?v=golf-theme" preload="metadata" loop></audio>
+<script src="/app.js?v=golf-theme"></script>
 </body>
 </html>

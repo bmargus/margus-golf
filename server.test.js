@@ -37,6 +37,18 @@ test('three network clients: join, live synchronization, reconnect, six-round re
       const bytes=Buffer.from(await image.arrayBuffer());
       assert.equal(bytes.subarray(0,4).toString(),'RIFF');assert.equal(bytes.subarray(8,12).toString(),'WEBP');
     }
+    const theme=await fetch(base+'/media/theme.mp3');
+    assert.equal(theme.status,200);assert.equal(theme.headers.get('content-type'),'audio/mpeg');
+    assert.equal(theme.headers.get('accept-ranges'),'bytes');
+    const audio=Buffer.from(await theme.arrayBuffer());assert.ok(audio.length>100000);
+    assert.equal(audio.subarray(0,3).toString(),'ID3');
+    const part=await fetch(base+'/media/theme.mp3',{headers:{Range:'bytes=0-127'}});
+    assert.equal(part.status,206);assert.equal(part.headers.get('content-range'),'bytes 0-127/'+audio.length);
+    assert.deepEqual(Buffer.from(await part.arrayBuffer()),audio.subarray(0,128));
+    assert.equal((await fetch(base+'/media/theme.mp3',{headers:{Range:'bytes=999999999-'}})).status,416);
+    const art=await fetch(base+'/media/golf-cart.webp');
+    assert.equal(art.status,200);assert.equal(art.headers.get('content-type'),'image/webp');
+    assert.equal(Buffer.from(await art.arrayBuffer()).subarray(8,12).toString(),'WEBP');
     assert.equal((await fetch(base+'/cards/jack_of_spades.webp')).status,404);
     assert.equal((await fetch(base+'/cards/IMG_2243.jpg')).status,404);
     const brad=connect(),jarrett=connect(),quinn=connect();
