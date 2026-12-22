@@ -42,6 +42,7 @@ CARD ART
 Ordinary face artwork: PNG & SVG Playing Cards, rnvannatta/playing-cards
 https://github.com/rnvannatta/playing-cards (CC0 / public domain as stated
 in the upstream README and COPYING file). Converted to WebP for the web.
-The Quinn and Jarrett jack portraits are original custom illustrations
-based on the family's supplied photos. The original photos are not served
-by the game. Both customized jacks retain their ordinary ten-point value.
+The four Jack cards feature original custom family portraits: Quinn (spades),
+Jarrett (hearts), Colton (clubs) and Cade (diamonds), based on supplied photos.
+The original photos are not served by the game. All four customized jacks
+retain their ordinary ten-point value.

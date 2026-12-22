@@ -90,7 +90,7 @@ document.addEventListener('click',e=>{
 });
 const SUIT_FILES={'♠':'spades','♥':'hearts','♦':'diamonds','♣':'clubs'};
 const RANK_FILES={A:'ace',J:'jack',Q:'queen',K:'king'};
-const FAMILY_JACKS={'♠':{name:'Quinn',position:'left'},'♥':{name:'Jarrett',position:'right'}};
+const FAMILY_JACKS={'♠':{name:'Quinn',position:'left'},'♥':{name:'Jarrett',position:'right'},'♣':{name:'Colton',position:'colton'},'♦':{name:'Cade',position:'cade'}};
 function familyJack(c){return c?.v==='J'?FAMILY_JACKS[c.s]:null;}
 function faceContent(c){
   const jack=familyJack(c);

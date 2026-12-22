@@ -59,7 +59,7 @@ test('opening UI: private reversible selections, exact Flip payload, confirmatio
   assert.match(app.innerHTML,/Your turn/);
 });
 
-test('face-up cards use classic artwork and only the two designated jacks have family portraits',()=>{
+test('face-up cards use classic artwork and all four jacks have distinct family portraits',()=>{
   const app={className:'',innerHTML:''},controls={innerHTML:''},toast={hidden:true};
   const context=vm.createContext({
     document:{getElementById:id=>({app,'header-controls':controls,toast}[id]||null),addEventListener(){},activeElement:null,querySelectorAll:()=>[]},
@@ -71,10 +71,11 @@ test('face-up cards use classic artwork and only the two designated jacks have f
   let custom=0,standard=0;
   for(const v of ranks)for(const s of suits){
     const contents=vm.runInContext('card('+JSON.stringify({v,s,up:true})+')',context);
-    if(v==='J'&&(s==='♠'||s==='♥')){
+    if(v==='J'){
+      const family={'♠':['Quinn','portrait-left'],'♥':['Jarrett','portrait-right'],'♣':['Colton','portrait-colton'],'♦':['Cade','portrait-cade']};
       custom++;
-      assert.match(contents,new RegExp('custom-name">'+(s==='♠'?'Quinn':'Jarrett')+'<'));
-      assert.match(contents,new RegExp(s==='♠'?'portrait-left':'portrait-right'));
+      assert.match(contents,new RegExp('custom-name">'+family[s][0]+'<'));
+      assert.match(contents,new RegExp(family[s][1]));
       assert.match(contents,/<b>J<\/b>/);
     }else{
       standard++;
@@ -85,6 +86,6 @@ test('face-up cards use classic artwork and only the two designated jacks have f
     const down=vm.runInContext('card('+JSON.stringify({v,s,up:false})+')',context);
     assert.doesNotMatch(down,/standard-face|custom-portrait|custom-name/);
   }
-  assert.equal(standard,50);assert.equal(custom,2);
-  assert.ok(fs.statSync(path.join(__dirname,'public/cards/family-jacks.webp')).size>1000);
+  assert.equal(standard,48);assert.equal(custom,4);
+  for(const asset of ['family-jacks.webp','colton-jack.webp','cade-jack.webp'])assert.ok(fs.statSync(path.join(__dirname,'public/cards',asset)).size>1000);
 });

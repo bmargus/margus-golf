@@ -50,6 +50,8 @@
 .custom-portrait{display:block;width:min(81%,65cqh);aspect-ratio:1;border:1.5px solid #2d251b;border-radius:4%;background-image:url('/cards/family-jacks.webp?v=family-faces');background-size:200% 100%;background-repeat:no-repeat;background-color:#fbf1d6}
 .custom-portrait.portrait-left{background-position:left center}
 .custom-portrait.portrait-right{background-position:right center}
+.custom-portrait.portrait-colton{background-image:url('/cards/colton-jack.webp?v=four-jacks');background-size:100% 100%;background-position:center}
+.custom-portrait.portrait-cade{background-image:url('/cards/cade-jack.webp?v=four-jacks');background-size:100% 100%;background-position:center}
 .custom-name{font-family:Georgia,serif;font-weight:900;letter-spacing:.025em;line-height:1.15;text-transform:none;font-size:clamp(9px,min(15cqw,11cqh),25px);color:#1c241d;text-align:center;max-width:92%}
 .pile .card{width:clamp(47px,8.5vh,80px);height:clamp(65px,12vh,112px)}
 .pile-value{color:#fffdf4;font-weight:800}
