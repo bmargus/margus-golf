@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Margus Golf</title>
-<link rel="stylesheet" href="/style.css?v=golf-theme">
+<link rel="stylesheet" href="/style.css?v=card-motion-3">
 </head>
 <body>
 <header id="header">
@@ -12,8 +12,9 @@
   <div class="header-right"><button id="theme-toggle" class="action quiet small" type="button" hidden>♪ Play theme</button><div id="header-controls"></div></div>
 </header>
 <main id="app" aria-label="Margus Golf game"></main>
+<div id="announcement" role="status" aria-live="polite" hidden></div>
 <div id="toast" role="alert" hidden></div>
 <audio id="theme-song" src="/media/theme.mp3?v=golf-theme" preload="metadata" loop></audio>
-<script src="/app.js?v=golf-theme"></script>
+<script src="/app.js?v=card-motion-3"></script>
 </body>
 </html>

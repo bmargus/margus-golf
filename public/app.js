@@ -52,6 +52,129 @@ let token=sessionStorage.getItem('margusGolfToken');
 if(!token){token=Array.from(crypto.getRandomValues(new Uint8Array(24)),x=>x.toString(16).padStart(2,'0')).join('');sessionStorage.setItem('margusGolfToken',token);}
 let state=null,live=false,pending=false,roundChoice=6,showFinalCards=false,toastTimer;
 let selectedOpening=[],openingKey='',celebrations={},celebrationTimer;
+let effectsMuted=sessionStorage.getItem('margusGolfEffectsMuted')==='yes',audioContext=null;
+let announcementTimer,roundAnnouncementKey='',activeFlights=[],showMotionBoard=false;
+const motionAllowed=()=>!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+function unlockEffects(){
+  if(effectsMuted)return;
+  try{
+    const Audio=globalThis.AudioContext||globalThis.webkitAudioContext;
+    if(!Audio)return;
+    if(!audioContext)audioContext=new Audio();
+    if(audioContext.state==='suspended')audioContext.resume().catch(()=>{});
+  }catch{}
+}
+function cardSound(delay=0,kind='slide'){
+  const ctx=audioContext;if(effectsMuted||!ctx||ctx.state!=='running')return;
+  try{
+    const t=ctx.currentTime+delay,d=kind==='flip'?.085:.14;
+    const buffer=ctx.createBuffer(1,Math.ceil(ctx.sampleRate*d),ctx.sampleRate);
+    const samples=buffer.getChannelData(0);
+    for(let i=0;i<samples.length;i++)samples[i]=(Math.random()*2-1);
+    const noise=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),gain=ctx.createGain();
+    noise.buffer=buffer;filter.type='bandpass';filter.frequency.setValueAtTime(kind==='flip'?2300:1600,t);
+    filter.frequency.exponentialRampToValueAtTime(650,t+d);filter.Q.value=.65;
+    gain.gain.setValueAtTime(.001,t);gain.gain.exponentialRampToValueAtTime(.18,t+.012);gain.gain.exponentialRampToValueAtTime(.001,t+d);
+    noise.connect(filter).connect(gain).connect(ctx.destination);noise.start(t);noise.stop(t+d);
+    const tap=ctx.createOscillator(),tapGain=ctx.createGain();
+    tap.type='triangle';tap.frequency.setValueAtTime(220,t+d*.65);tap.frequency.exponentialRampToValueAtTime(90,t+d+.025);
+    tapGain.gain.setValueAtTime(.045,t+d*.65);tapGain.gain.exponentialRampToValueAtTime(.001,t+d+.035);
+    tap.connect(tapGain).connect(ctx.destination);tap.start(t+d*.65);tap.stop(t+d+.04);
+  }catch{}
+}
+function chime(final=false){
+  const ctx=audioContext;if(effectsMuted||!ctx||ctx.state!=='running')return;
+  try{
+    (final?[523.25,659.25,783.99,1046.5]:[523.25,659.25,783.99]).forEach((frequency,i)=>{
+      const t=ctx.currentTime+i*.105,osc=ctx.createOscillator(),gain=ctx.createGain();
+      osc.type='sine';osc.frequency.value=frequency;gain.gain.setValueAtTime(.001,t);
+      gain.gain.exponentialRampToValueAtTime(.12,t+.018);gain.gain.exponentialRampToValueAtTime(.001,t+.32);
+      osc.connect(gain).connect(ctx.destination);osc.start(t);osc.stop(t+.33);
+    });
+  }catch{}
+}
+function announce(title,detail='',duration=2400){
+  const el=document.getElementById('announcement');if(!el)return;
+  clearTimeout(announcementTimer);
+  el.innerHTML='<strong>'+esc(title)+'</strong>'+(detail?'<span>'+esc(detail)+'</span>':'');
+  el.hidden=false;
+  announcementTimer=setTimeout(()=>{el.hidden=true;},duration);
+}
+function syncAnnouncements(previous,next){
+  if(!next.you||next.phase==='lobby'){
+    roundAnnouncementKey='';clearTimeout(announcementTimer);
+    const el=document.getElementById('announcement');if(el)el.hidden=true;return;
+  }
+  const roundKey=next.id+':'+next.round;
+  if(next.phase==='opening'&&roundAnnouncementKey!==roundKey){
+    roundAnnouncementKey=roundKey;
+    const final=next.round===next.rounds;
+    announce(final?'Final round!':'Round '+next.round+'!',final?'Round '+next.round+' of '+next.rounds:'',2300);
+    chime(final);cardSound(.12);cardSound(.22);cardSound(.32);
+  }
+  if(previous&&previous.id===next.id&&previous.round===next.round&&!previous.finisher&&next.finisher&&next.phase==='playing'){
+    announce(next.finisher+' has revealed all nine cards!',next.finalTurns.join(' and ')+' each have one final turn.',3600);chime(true);
+  }
+}
+function motionElements(){return [...document.querySelectorAll('[data-card-id]')];}
+function cardRects(){
+  return Object.fromEntries(motionElements().filter(el=>el.getBoundingClientRect).map(el=>[el.dataset.cardId,el.getBoundingClientRect()]));
+}
+function maskFlightTargets(){
+  const targets=new Set(activeFlights.map(f=>f.target));
+  for(const el of motionElements())el.classList.toggle('flight-target',targets.has(el.dataset.cardId));
+}
+function clearFlights(){
+  for(const f of activeFlights){f.animation?.cancel();f.el.remove();}
+  activeFlights=[];
+}
+function flyCard(c,owner,from,to,target,delay=0){
+  if(!from||!to||!from.width||!to.width||!motionAllowed()||!document.body||!document.createElement)return;
+  const wrap=document.createElement('div');wrap.innerHTML=card(c,{owner});
+  const el=wrap.firstElementChild;el.classList.add('flying-card');el.setAttribute('aria-hidden','true');el.tabIndex=-1;
+  Object.assign(el.style,{left:from.left+'px',top:from.top+'px',width:from.width+'px',height:from.height+'px'});
+  document.body.appendChild(el);
+  if(!el.animate){el.remove();return;}
+  const end={left:to.left+'px',top:to.top+'px',width:to.width+'px',height:to.height+'px',transform:'rotate(0deg)'};
+  const mid={left:(from.left+to.left)/2+'px',top:(from.top+to.top)/2-12+'px',width:(from.width+to.width)/2+'px',height:(from.height+to.height)/2+'px',transform:'rotate(7deg)'};
+  const animation=el.animate([{left:from.left+'px',top:from.top+'px',width:from.width+'px',height:from.height+'px',transform:'rotate(0deg)'},mid,end],{duration:360,delay,easing:'cubic-bezier(.2,.65,.25,1)',fill:'both'});
+  const f={el,animation,target};activeFlights.push(f);
+  animation.onfinish=()=>{
+    el.remove();activeFlights=activeFlights.filter(x=>x!==f);maskFlightTargets();
+    if(showMotionBoard&&!activeFlights.length){showMotionBoard=false;render();}
+  };
+}
+function motionFor(previous,next,before){
+  const m=next.lastMove;
+  if(!previous||!previous.you||!next.you||previous.id!==next.id||previous.round!==next.round||next.rev!==previous.rev+1||!m)return;
+  if(m.type==='flip'){
+    m.indices.forEach((i,j)=>{
+      cardSound(j*.045,'flip');
+      if(!motionAllowed())return;
+      const el=motionElements().find(el=>el.dataset.cardId===m.player+'-card-'+i);
+      el?.animate?.([{transform:'rotateY(85deg)',opacity:.25},{transform:'rotateY(0deg)',opacity:1}],{duration:260,delay:j*45,easing:'ease-out',fill:'backwards'});
+    });
+    return;
+  }
+  if(!['draw','place','discard'].includes(m.type))return;
+  const after=cardRects(),down={up:false};
+  const rect=k=>after[k]||before[k];
+  if(m.type==='draw'){
+    cardSound();flyCard(down,'',before['pile-deck'],rect('pile-held'),'pile-held');
+  }else if(m.type==='discard'){
+    cardSound();const old=previous.held?.card;
+    flyCard(old?{...old,up:true}:down,'',before['pile-held'],rect('pile-discard'),'pile-discard');
+  }else{
+    const slot=m.player+'-card-'+m.index,old=previous.players.find(p=>p.name===m.player)?.cards[m.index];
+    const newCard=next.players.find(p=>p.name===m.player)?.cards[m.index];
+    cardSound();cardSound(.12);
+    // The replacement is now public. An unrevealed outgoing card remains face down until it lands.
+    flyCard(old||down,m.player,before[slot],rect('pile-discard'),'pile-discard');
+    flyCard(newCard||down,m.player,before['pile-'+m.source],rect(slot),slot,80);
+  }
+  maskFlightTargets();
+}
+
 const esc=escapeHTML;
 const attrs=(action,arg,key,enabled=true)=>action&&enabled?
   'data-action="'+action+'" data-arg="'+esc(arg??'')+'" data-key="'+esc(key)+'"':
@@ -100,8 +223,15 @@ function celebrateNewMatches(previous,next){
 }
 function receive(s){
   if(state&&s.instance===state.instance&&s.version<state.version)return;
+  const previous=state,changed=!previous||s.id!==previous.id||s.rev!==previous.rev||s.round!==previous.round;
+  const before=changed?cardRects():{};
+  if(changed){clearFlights();showMotionBoard=false;}
   if(state&&s.id!==state.id)showFinalCards=false;
-  celebrateNewMatches(state,s);syncOpening(s);state=s;syncTheme(s);render();
+  if(changed&&previous?.phase==='playing'&&s.phase==='gameEnd'&&motionAllowed())showMotionBoard=true;
+  celebrateNewMatches(previous,s);syncOpening(s);state=s;syncTheme(s);render();
+  syncAnnouncements(previous,s);
+  if(changed)motionFor(previous,s,before);
+  if(showMotionBoard&&!activeFlights.length){showMotionBoard=false;render();}
 }
 const events=new EventSource('/events?token='+encodeURIComponent(token));
 events.onmessage=e=>{live=true;receive(JSON.parse(e.data));};
@@ -128,6 +258,8 @@ document.addEventListener('click',e=>{
   const el=e.target.closest('button[data-action]');if(!el||el.disabled||pending)return;
   const {action,arg}=el.dataset;
   if(themeWindow)startTheme();
+  if(action==='sound'){effectsMuted=!effectsMuted;sessionStorage.setItem('margusGolfEffectsMuted',effectsMuted?'yes':'no');if(!effectsMuted){unlockEffects();cardSound();}render();return;}
+  unlockEffects();
   if(action==='roundChoice'){roundChoice=Number(arg);render();return;}
   if(action==='selectOpening'){toggleOpening(Number(arg));return;}
   if(action==='finalCards'){showFinalCards=!showFinalCards;render();return;}
@@ -146,13 +278,13 @@ function faceContent(c){
   const rank=RANK_FILES[c.v]||c.v,suit=SUIT_FILES[c.s];
   return '<span class="face-fallback" aria-hidden="true">'+esc(c.v)+esc(c.s)+'</span><img class="standard-face" src="/cards/'+esc(rank)+'_of_'+esc(suit)+'.webp" alt="" draggable="false" decoding="async">';
 }
-function card(c,{action='',arg='',key='',line=false,square=false,label='',enabled=true,owner='',selected=false,openingChoice=false,celebrate=false}={}){
+function card(c,{action='',arg='',key='',line=false,square=false,label='',enabled=true,owner='',selected=false,openingChoice=false,celebrate=false,count=null,motionKey=''}={}){
   const active=!!action&&enabled&&!pending&&live,up=!!(c&&c.up&&c.v);
   const mark=owner&&NAMES.includes(owner)?owner[0]:'◆';
-  const content=c?(up?faceContent(c):'<span class="backmark" aria-hidden="true">'+mark+'</span>'):'Empty';
+  const content=count!==null?'<span class="deck-count" aria-hidden="true">'+count+'</span>':c?(up?faceContent(c):'<span class="backmark" aria-hidden="true">'+mark+'</span>'):'Empty';
   const classes='card'+(!c?' empty':up?(' face'+(['♥','♦'].includes(c.s)?' red':'')+(familyJack(c)?' family-jack':'')):' down'+(owner?' back-'+owner.toLowerCase():''))+(active?' available':'')+(square?' square':line?' line':'')+(openingChoice?' opening-choice':'')+(selected?' picked':'')+(celebrate?' combo-spark':'');
-  const title=label+(up?' '+c.v+' '+c.s+(familyJack(c)?' — '+familyJack(c).name:''):c?' face down':' empty')+(square?' — matching square':line?' — matching line':'')+(selected?' — selected':'');
-  return '<button class="'+classes+'" aria-label="'+esc(title)+'" '+(openingChoice?'aria-pressed="'+selected+'" ':'')+attrs(action,arg,key,active)+'>'+content+(selected?'<span class="picked-check" aria-hidden="true">✓</span>':'')+(square?'<span class="match">−20</span>':line?'<span class="match">0</span>':'')+'</button>';
+  const title=count!==null?label:label+(up?' '+c.v+' '+c.s+(familyJack(c)?' — '+familyJack(c).name:''):c?' face down':' empty')+(square?' — matching square':line?' — matching line':'')+(selected?' — selected':'');
+  return '<button class="'+classes+'" '+(motionKey?'data-card-id="'+esc(motionKey)+'" ':'')+'aria-label="'+esc(title)+'" '+(openingChoice?'aria-pressed="'+selected+'" ':'')+attrs(action,arg,key,active)+'>'+content+(selected?'<span class="picked-check" aria-hidden="true">✓</span>':'')+(square?'<span class="match">−20</span>':line?'<span class="match">0</span>':'')+'</button>';
 }
 function lobbyArt(){return '<div class="lobby-art"><img src="/media/golf-cart.webp?v=golf-theme" alt="Cartoon of Jarrett and Quinn riding in a golf cart while Brad swings a golf club." width="900" height="600"></div>'; }
 function lobby(){
@@ -173,23 +305,26 @@ function board(){
     heading=(myTurn?'Your turn':state.turn+'’s turn')+(state.finisher?' · Final turn':'');
     if(myTurn&&held)instruction='Click any card in your grid to replace it, or click the discard pile to discard the drawn card.';
     else instruction=myTurn?(state.discard?'Click any card in your grid to take the top discard, or click the draw pile to reveal a new card.':'Click the draw pile to reveal a new card.') : state.turn+' is '+(held?'deciding what to do with the drawn card.':'choosing a card.');
-    if(state.finisher)note=state.finisher+' revealed all nine cards. Final turns: '+state.finalTurns.join(', ')+'.';
     if(!state.deckCount&&held)note='Last card drawn. The round ends after this turn.';
   }else{
     heading='Round '+state.round+' complete';
     instruction=state.log+' All cards have been revealed.';
   }
-  const pile=(c,label,action,arg,enabled,extra='',ariaLabel=label)=>'<div class="pile '+extra+'">'+card(c,{label:ariaLabel,action,arg,key:'pile-'+arg,enabled})+'<span>'+esc(label)+(c?.up&&c.v?' · <b class="pile-value">'+esc(c.v+c.s)+'</b>':'')+'</span></div>';
-  let toolbar='<div class="toolbar"><div class="instructions"><strong>'+esc(heading)+'</strong><p>'+esc(instruction)+'</p>'+(note?'<p class="note">'+esc(note)+'</p>':'')+'<p id="reminder" class="note" hidden></p></div>';
+  const pile=(c,label,id,action,arg,enabled,extra='',ariaLabel=label,count=null)=>'<div class="pile '+extra+'">'+card(c,{label:ariaLabel,action,arg,key:'pile-'+id,motionKey:'pile-'+id,enabled,count})+'<span>'+esc(label)+(c?.up&&c.v?' · <b class="pile-value">'+esc(c.v+c.s)+'</b>':'')+'</span></div>';
+  const finalNote=playing&&state.finisher?'<div class="final-notice" role="status">'+esc(state.finisher)+' has revealed all nine cards! <span>'+esc(state.finalTurns.length===2?state.finalTurns.join(' and ')+' each have one final turn.':state.finalTurns[0]+' has one final turn remaining.')+'</span></div>':'';
+  let toolbar='<div class="toolbar"><div class="instructions"><strong>'+esc(heading)+'</strong><p>'+esc(instruction)+'</p>'+finalNote+(note?'<p class="note">'+esc(note)+'</p>':'')+'<p id="reminder" class="note" hidden></p></div>';
   if(opening){
     if(mine&&mine.revealed===0)toolbar+='<div class="opening-controls">'+button('Flip','flip','','action primary flip-button',selectedOpening.length===3)+'</div>';
-  }else if(playing){
-    const drawCard=held?(held.card?{...held.card,up:true}:{up:false}):state.deckCount?{up:false}:null;
-    const canDiscard=!!(myTurn&&held?.owner===me);
-    toolbar+='<div class="piles">'+pile(drawCard,held?'Drawn ('+state.deckCount+' left)':'Draw ('+state.deckCount+')','draw','deck',!!active&&state.deckCount>0,held?'drawn':'')+pile(state.discard?{...state.discard,up:true}:null,canDiscard?'Discard here':'Discard',canDiscard?'discard':'','discard',canDiscard,'discard-pile',canDiscard?'Discard drawn card onto pile':'Discard pile')+'</div>';
   }else{
-    toolbar+='<div class="roundresults">'+(state.phase==='roundEnd'?(me===state.host?button('Next round','next','','action primary'):'<span class="waiting">Waiting for host</span>'):button('Results','finalCards','','action primary'))+'</div>';
+    const drawCard=state.deckCount?{up:false}:null,heldCard=held?(held.card?{...held.card,up:true}:{up:false}):null;
+    const canDiscard=!!(myTurn&&held?.owner===me);
+    const heldLabel=held?(held.owner===me?'Your draw':held.owner+'’s draw'):'Drawn card';
+    toolbar+='<div class="piles">'+pile(drawCard,'Draw','deck','draw','deck',!!active&&state.deckCount>0,'draw-pile','Draw pile, '+state.deckCount+' cards remaining',state.deckCount)+
+      pile(heldCard,heldLabel,'held','','',false,'heldslot'+(held?' drawn':' vacant'),heldLabel)+
+      pile(state.discard?{...state.discard,up:true}:null,canDiscard?'Discard here':'Discard','discard',canDiscard?'discard':'','discard',canDiscard,'discard-pile',canDiscard?'Discard drawn card onto pile':'Discard pile')+'</div>';
+    if(ended)toolbar+='<div class="roundresults">'+(state.phase==='roundEnd'?(me===state.host?button('Next round','next','','action primary'):'<span class="waiting">Waiting for host</span>'):button('Results','finalCards','','action primary'))+'</div>';
   }
+  toolbar+='<button class="action quiet small sfx-toggle" type="button" data-action="sound" data-key="sound" data-muted="'+effectsMuted+'" aria-label="'+(effectsMuted?'Enable card sound effects':'Mute card sound effects')+'">'+(effectsMuted?'Unmute sound':'Mute sound')+'</button>';
   toolbar+='</div>';
   const cards=state.players.map(p=>{
     const isMe=p.name===me,current=playing&&state.turn===p.name;
@@ -198,12 +333,12 @@ function board(){
     if(playing&&state.finisher&&p.name===state.finisher)subtitle='Finished first';
     if(playing&&state.finisher&&p.name!==state.finisher&&!state.finalTurns.includes(p.name))subtitle='Final turn complete';
     const combo=celebrations[p.name]?.until>Date.now()?celebrations[p.name]:null;
-    return '<section class="player '+(current?'current':'')+(combo?' celebrating':'')+(combo?.square?' square-celebration':'')+'" aria-label="'+p.name+'’s cards"><div class="playerhead"><h2 '+nameStyle(p.name)+'>'+p.name+(isMe?' <small>(you)</small>':'')+'</h2><div class="scores"><span class="score"><small>'+ (ended?'Round':'Visible')+'</small> '+signed(p.visible.points)+'</span><span class="score"><small>Total</small> '+signed(state.totals[p.name])+'</span></div></div><div class="playerstate '+(combo?'combo-message':'')+'" '+(combo?'role="status" title="'+esc(combo.label)+'"':'')+'>'+esc(combo?combo.label:subtitle)+'</div><div class="cards">'+p.cards.map((c,i)=>{
+    return '<section class="player '+(current?'current':'')+(combo?' celebrating':'')+(combo?.square?' square-celebration':'')+'" aria-label="'+p.name+'’s cards"><div class="playerhead"><h2 '+nameStyle(p.name)+'>'+p.name+(isMe?' <small>(you)</small>':'')+'</h2><div class="scores"><span class="score"><small>This round</small> '+signed(p.visible.points)+'</span><span class="score"><small>Total</small> '+signed(state.totals[p.name])+'</span></div></div><div class="playerstate '+(combo?'combo-message':'')+'" '+(combo?'role="status" title="'+esc(combo.label)+'"':'')+'>'+esc(combo?combo.label:subtitle)+'</div><div class="cards">'+p.cards.map((c,i)=>{
       const choosing=opening&&isMe&&p.revealed===0&&!c.up;
       const selected=choosing&&selectedOpening.includes(i);
       const reveal=choosing&&(selected||selectedOpening.length<3);
       const replace=!!canPlace&&isMe;
-      return card(c,{action:reveal?'selectOpening':replace?'place':'',arg:i,key:p.name+'-card-'+i,owner:p.name,openingChoice:choosing,selected,celebrate:!!combo&&combo.cells.includes(i),line:p.visible.lineCells.includes(i),square:p.visible.squareCells.includes(i),label:p.name+' row '+(Math.floor(i/3)+1)+' column '+(i%3+1)});
+      return card(c,{action:reveal?'selectOpening':replace?'place':'',arg:i,key:p.name+'-card-'+i,motionKey:p.name+'-card-'+i,owner:p.name,openingChoice:choosing,selected,celebrate:!!combo&&combo.cells.includes(i),line:p.visible.lineCells.includes(i),square:p.visible.squareCells.includes(i),label:p.name+' row '+(Math.floor(i/3)+1)+' column '+(i%3+1)});
     }).join('')+'</div></section>';
   }).join('');
   return toolbar+'<div class="board">'+cards+'</div><div class="footnote">Matching row, column or diagonal: 0 points · Matching adjacent 2 × 2 square: −20 · Lowest total wins</div>';
@@ -242,12 +377,12 @@ function render(){
   const focused=document.activeElement?.dataset?.key;
   if(!state){app.className='';app.innerHTML='<section class="lobby"><h2>Connecting…</h2><p>Connecting to the shared game table.</p></section>';controls.innerHTML='';return;}
   controls.innerHTML=(state.you?'<span>'+esc(state.you)+'</span>':'')+(state.round?'<span>Round '+state.round+'/'+state.rounds+'</span>':'')+(!live?'<span>Reconnecting…</span>':'')+(state.you&&state.you===state.host&&state.phase!=='lobby'?button('Quit','lobby','','action danger small',true,'quit'):'');
-  const gameEnd=state.phase==='gameEnd'&&!showFinalCards;
+  const gameEnd=state.phase==='gameEnd'&&!showFinalCards&&!showMotionBoard;
   if(!state.you||state.phase==='lobby'){app.className='lobby-splash';app.innerHTML=lobbyArt()+lobby();}
   else if(gameEnd){app.className='results';app.innerHTML=results();}
   else {app.className='game';app.innerHTML=board();}
   if(focused){const next=[...document.querySelectorAll('[data-key]')].find(el=>el.dataset.key===focused);if(next&&!next.disabled)next.focus({preventScroll:true});}
-  updateReminder();
+  maskFlightTargets();updateReminder();
 }
 function updateReminder(){
   const t=document.getElementById('reminder');if(!t||!state)return;

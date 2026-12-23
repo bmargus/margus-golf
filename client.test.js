@@ -34,7 +34,7 @@ test('opening UI: private reversible selections, exact Flip payload, confirmatio
   for(const n of ['brad','jarrett','quinn'])assert.match(app.innerHTML,new RegExp('back-'+n));
   click('selectOpening','0');click('selectOpening','4');click('selectOpening','8');
   assert.match(app.innerHTML,/3 of 3 selected/);
-  assert.equal((app.innerHTML.match(/aria-pressed="true"/g)||[]).length,3);
+  assert.equal((app.innerHTML.match(/opening-choice picked[^>]*aria-pressed="true"/g)||[]).length,3);
   assert.match(app.innerHTML,/data-action="flip"/);
   assert.equal(calls.length,0);assert.equal(game.view('Brad').players[0].revealed,0);
   assert.ok(game.view('Jarrett').players[0].cards.every(c=>!c.up));
@@ -119,4 +119,77 @@ test('theme plays during lobby and first opening only, supports manual pause, an
   for(let i=0;i<5;i++)fade.fn();assert.equal(music.paused,true);assert.equal(music.currentTime,0);
   phase('opening',2);assert.equal(music.paused,true);assert.equal(toggle.hidden,true);
   phase('lobby');assert.equal(music.paused,false);assert.equal(toggle.hidden,false);assert.equal(playCalls,4);
+});
+
+test('drawn slot is separate, private, and round/finisher announcements are once per transition',()=>{
+  const game=new Game();game.start(6);
+  const app={className:'',innerHTML:''},controls={innerHTML:''},toast={hidden:true},announcement={hidden:true,innerHTML:''};
+  let source,version=0;
+  const store=new Map();
+  const context=vm.createContext({
+    document:{getElementById:id=>({app,'header-controls':controls,toast,announcement}[id]||null),addEventListener(){},activeElement:null,querySelectorAll:()=>[]},
+    sessionStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},
+    crypto:webcrypto,EventSource:class {constructor(){source=this;}},
+    setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,console
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'public/app.js'),'utf8'),context);
+  const emit=(name='Brad')=>source.onmessage({data:JSON.stringify({...game.view(name),you:name,host:'Brad',connected:{Brad:true,Jarrett:true,Quinn:true},instance:'test',version:++version})});
+  const slot=id=>app.innerHTML.match(new RegExp('<button[^>]+data-card-id="pile-'+id+'"[^>]*>.*?</button>'))[0];
+  emit();assert.match(announcement.innerHTML,/Round 1!/);
+  announcement.hidden=true;emit();assert.equal(announcement.hidden,true);
+  for(const name of ['Brad','Jarrett','Quinn']){game.flip(name,[0,4,8]);emit();}
+  assert.match(slot('deck'),/deck-count[^>]*>24</);
+  assert.match(slot('held'),/class="card empty/);
+  assert.equal((app.innerHTML.match(/This round/g)||[]).length,3);
+  game.draw('Brad','deck');emit();
+  assert.match(slot('deck'),/deck-count[^>]*>23</);
+  assert.match(slot('held'),/class="card face/);
+  assert.match(slot('deck'),/class="card down/);
+  emit('Jarrett');assert.match(slot('held'),/class="card down/);
+  assert.doesNotMatch(slot('held'),/standard-face|custom-portrait/);
+  assert.match(app.innerHTML,/Brad’s draw/);
+  assert.equal(game.view('Jarrett').held.card,null);
+  game.players[0].cards.forEach((c,i)=>{c.up=i!==1;});
+  game.place('Brad',1);emit('Jarrett');
+  assert.match(announcement.innerHTML,/Brad has revealed all nine cards!/);
+  assert.match(announcement.innerHTML,/Jarrett and Quinn each have one final turn/);
+  assert.match(app.innerHTML,/final-notice/);
+  assert.match(slot('held'),/class="card empty/);
+  game.place('Jarrett',1);emit('Jarrett');assert.match(app.innerHTML,/Quinn has one final turn remaining/);
+  game.place('Quinn',1);emit('Jarrett');assert.equal(game.phase,'roundEnd');
+  game.round=5;game.nextRound();emit('Jarrett');
+  assert.match(announcement.innerHTML,/Final round!/);
+  assert.match(announcement.innerHTML,/Round 6 of 6/);
+});
+
+test('motion uses private card backs, public transfers, correct destinations, and respects reduced motion',()=>{
+  const app={className:'',innerHTML:''},controls={innerHTML:''},toast={hidden:true};
+  const ghosts=[],sounds=[];
+  let reduced=false;
+  const rect=(left,top)=>({left,top,width:76,height:100});
+  const positions={'pile-deck':rect(0,0),'pile-held':rect(90,0),'pile-discard':rect(180,0),'Brad-card-1':rect(210,180)};
+  const elements=Object.entries(positions).map(([cardId,r])=>({dataset:{cardId},getBoundingClientRect:()=>r,classList:{toggle(){}}}));
+  const context=vm.createContext({
+    document:{getElementById:id=>({app,'header-controls':controls,toast}[id]||null),addEventListener(){},activeElement:null,querySelectorAll:()=>elements,
+      body:{appendChild(el){ghosts.push(el);}},createElement(){
+        const el={style:{},classList:{add(){}},setAttribute(){},remove(){this.removed=true;},animate(frames,opts){this.frames=frames;this.options=opts;return {cancel(){}};}};
+        return {set innerHTML(html){el.html=html;},firstElementChild:el};
+      }},
+    matchMedia:()=>({matches:reduced}),
+    sessionStorage:{getItem:()=>null,setItem(){},removeItem(){}},
+    crypto:webcrypto,EventSource:class{},setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,console,sounds
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'public/app.js'),'utf8'),context);
+  vm.runInContext('cardSound=(delay,kind)=>sounds.push({delay,kind})',context);
+  const game=new Game();game.start(6);for(const name of ['Brad','Jarrett','Quinn'])game.flip(name,[0,4,8]);
+  const snapshot=()=>({...game.view('Jarrett'),you:'Jarrett'});
+  const transition=(a,b)=>vm.runInContext('motionFor('+JSON.stringify(a)+','+JSON.stringify(b)+',cardRects())',context);
+  let previous=snapshot();game.draw('Brad','deck');transition(previous,snapshot());
+  assert.equal(ghosts.length,1);assert.match(ghosts[0].html,/class="card down/);assert.doesNotMatch(ghosts[0].html,/standard-face|custom-portrait/);
+  assert.equal(ghosts[0].frames.at(-1).left,'90px');assert.equal(sounds.length,1);
+  previous=snapshot();game.place('Brad',1);transition(previous,snapshot());
+  assert.equal(ghosts.length,3);assert.match(ghosts[1].html,/class="card down/);
+  assert.equal(ghosts[1].frames.at(-1).left,'180px');
+  assert.match(ghosts[2].html,/class="card face/);assert.equal(ghosts[2].frames.at(-1).top,'180px');assert.equal(sounds.length,3);
+  reduced=true;previous=snapshot();game.draw('Jarrett','deck');transition(previous,snapshot());assert.equal(ghosts.length,3);assert.equal(sounds.length,4);
 });

@@ -22,7 +22,10 @@ RULES
   the top discard in one step. The replaced card lands face up on the discard pile.
 - Or click the center deck to reveal a new card privately. Then click any
   of your nine cards to replace it, or click the discard pile to discard
-  the drawn card without flipping or replacing any card.
+  the drawn card without flipping or replacing any card. The draw-pile count
+  is on the deck itself; the separate drawn slot is face up only for its owner.
+- Card transfers animate for all three players, with optional sound effects.
+  Round-start and final-turn announcements are visible to everyone.
 - A=1, 2=-2, 3-10=face value, J/Q=10, K=0.
 - Three same-rank cards in any complete row, column or diagonal score zero.
 - Four adjacent same-rank cards forming a 2x2 square score -20 total.

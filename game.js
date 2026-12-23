@@ -29,7 +29,7 @@ class Game{
   reset(){
     this.id=randomUUID();this.rev=0;this.phase='lobby';this.rounds=6;this.round=0;
     this.players=[];this.deck=[];this.discard=[];this.held=null;this.turn=0;
-    this.finisher=null;this.finalTurns=[];this.results=[];this.log='';this.turnSince=null;
+    this.finisher=null;this.finalTurns=[];this.results=[];this.log='';this.turnSince=null;this.lastMove=null;
   }
   start(rounds){
     requireRule(this.phase==='lobby','A game is already in progress.');
@@ -43,7 +43,7 @@ class Game{
     this.finisher=null;this.finalTurns=[];this.turn=(this.round-1)%3;this.turnSince=null;
     for(const p of this.players){p.cards=Array.from({length:9},()=>({...this.deck.pop(),up:false}));p.stats=freshStats();}
     this.discard.push(this.deck.pop());
-    this.log='Everyone selects three cards and confirms with Flip.';this.rev++;
+    this.log='Everyone selects three cards and confirms with Flip.';this.lastMove={type:'deal'};this.rev++;
   }
   checkIndex(index){requireRule(Number.isInteger(index)&&index>=0&&index<9,'Choose a card in your grid.');}
   flip(name,indices){
@@ -53,6 +53,7 @@ class Game{
     const p=this.players.find(p=>p.name===name);
     requireRule(p&&p.stats.opening===null&&p.cards.every(c=>!c.up),'You have already flipped your opening cards.');
     for(const i of indices)p.cards[i].up=true;
+    this.lastMove={type:'flip',player:name,indices:[...indices]};
     p.stats.opening=score(p.cards).points;
     if(this.players.every(p=>p.stats.opening!==null)){
       this.phase='playing';this.turnSince=Date.now();this.log=this.players[this.turn].name+' starts.';
@@ -67,12 +68,14 @@ class Game{
     this.held={owner:name,source:'deck',card:this.deck.pop()};
     const p=this.players[this.turn];p.stats.draws++;
     this.log=name+' drew from the deck.';
+    this.lastMove={type:'draw',player:name};
     this.turnSince=Date.now();this.rev++;
   }
   place(name,index){
     this.active(name);this.checkIndex(index);
     const p=this.players[this.turn],old=p.cards[index];
     let replacement;
+    const source=this.held?'held':'discard';
     if(this.held){
       requireRule(this.held.owner===name,'It is not your drawn card.');
       replacement=this.held.card;
@@ -83,12 +86,14 @@ class Game{
       p.stats.draws++;p.stats.discardDraws++;
       this.log=name+' replaced a card with the top discard.';
     }
+    this.lastMove={type:'place',player:name,index,source};
     p.cards[index]={...replacement,up:true};this.discard.push({v:old.v,s:old.s});this.held=null;
     this.endTurn(p);this.rev++;
   }
   discardHeld(name){
     this.active(name);requireRule(this.held?.owner===name&&this.held.source==='deck','A card taken from the discard pile must replace one of your cards.');
     this.discard.push(this.held.card);this.held=null;this.log=name+' discarded the drawn card.';
+    this.lastMove={type:'discard',player:name};
     this.endTurn(this.players[this.turn]);this.rev++;
   }
   endTurn(p){
@@ -136,7 +141,7 @@ class Game{
   view(name){
     const ending=this.phase==='roundEnd'||this.phase==='gameEnd';
     return {id:this.id,rev:this.rev,phase:this.phase,round:this.round,rounds:this.rounds,turn:NAMES[this.turn],finisher:this.finisher,finalTurns:[...this.finalTurns],turnSince:this.turnSince,
-      deckCount:this.deck.length,discard:this.discard.at(-1)||null,
+      deckCount:this.deck.length,discard:this.discard.at(-1)||null,lastMove:this.lastMove,
       held:this.held?{owner:this.held.owner,source:this.held.source,card:this.held.owner===name?this.held.card:null}:null,
       players:this.players.map(p=>({name:p.name,cards:p.cards.map(c=>c.up?{...c}:{up:false}),visible:score(p.cards),revealed:p.cards.filter(c=>c.up).length})),
       totals:this.totals(),results:this.results,summary:ending&&this.results.length?this.summary():null,log:this.log};

@@ -69,3 +69,27 @@
 .lobby-art img{width:100%;height:auto;max-height:calc(100dvh - 100px);object-fit:contain;border-radius:12px;box-shadow:0 12px 42px #0005;border:2px solid #e7d9ae}
 @media(max-width:760px){#app.lobby-splash{grid-template-columns:minmax(0,1fr);min-height:0;gap:12px;max-width:540px;margin:0 auto;padding:12px}.lobby-art img{width:auto;max-width:100%;max-height:30dvh}.lobby-splash .lobby{gap:12px;padding:16px}.lobby-splash .choice{min-height:54px}.header-right{gap:4px}#theme-toggle{font-size:10px;min-height:29px;padding:3px 6px}#header-controls{gap:5px}}
 @media(max-height:580px) and (min-width:761px){#app.lobby-splash{min-height:0}.lobby-splash .lobby{padding:10px;gap:8px}.lobby-splash .choice{min-height:48px}}
+
+/* A separate draw slot makes the private choice visible to the entire table. */
+.deck-count{font-family:system-ui,-apple-system,sans-serif;font-size:clamp(26px,5.4vh,58px);line-height:1;font-weight:950;font-variant-numeric:tabular-nums;color:#fffdf4;text-shadow:0 2px 4px #0009;letter-spacing:-.06em}
+.draw-pile .card.empty .deck-count{color:var(--muted);text-shadow:none}
+.pile.heldslot{border-left:0;padding-left:0}
+.pile.heldslot .card{box-shadow:0 2px 2px #0004}
+.pile.heldslot.drawn .card{border:3px solid var(--gold);box-shadow:0 0 12px #f5d48055}
+.pile.heldslot.vacant .card{opacity:.57}
+.pile.heldslot.drawn>span{color:var(--gold);font-weight:800}
+.sfx-toggle{flex-shrink:0;white-space:nowrap;color:var(--muted);font-size:12px;min-width:67px}
+.sfx-toggle[data-muted="false"]{color:#bdf4c4}
+.final-notice{color:#fff6d6;background:#86642066;border-left:4px solid var(--gold);padding:5px 9px;border-radius:4px;font-size:clamp(12px,1.45vw,17px);line-height:1.25;font-weight:850}
+.final-notice span{font-weight:650;display:inline}
+#announcement{position:fixed;z-index:20;top:19%;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 28px);padding:clamp(14px,2.8vw,28px) clamp(22px,5vw,58px);border:2px solid var(--gold);border-radius:15px;box-shadow:0 8px 45px #0009;background:#153d2ff5;text-align:center;pointer-events:none;animation:round-arrival 280ms ease-out}
+#announcement[hidden]{display:none}
+#announcement strong{display:block;color:var(--gold);font-family:Georgia,serif;font-size:clamp(28px,5vw,55px);line-height:1.13}
+#announcement span{display:block;margin-top:8px;font-size:clamp(15px,2.2vw,23px);font-weight:700;color:var(--cream)}
+@keyframes round-arrival{from{opacity:0;transform:translate(-50%,-12px) scale(.95)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
+/* Motion uses a fixed, noninteractive copy of the card and the real slot geometry. */
+.card.flying-card{position:fixed;z-index:15;margin:0;pointer-events:none;box-shadow:0 8px 18px #0006;opacity:1;will-change:left,top,width,height,transform}
+.card.flight-target{visibility:hidden}
+@media(max-width:650px){.deck-count{font-size:28px}.sfx-toggle{font-size:11px;min-width:62px}.final-notice{font-size:12px;padding:4px 6px}.roundresults .action{min-height:34px;font-size:12px;padding:5px 8px}#announcement{top:22%}}
+@media(max-height:540px) and (min-width:651px){.deck-count{font-size:27px}.final-notice{padding:3px 5px;font-size:12px}}
+@media(prefers-reduced-motion:reduce){#announcement{animation:none}}

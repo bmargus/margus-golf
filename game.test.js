@@ -72,12 +72,15 @@ test('grid click immediately swaps top discard for any own card, including face-
 test('deck draw is private; discard it without flipping or place it instead of taking the top discard',()=>{
   const g=new Game();opening(g);assert.throws(()=>g.draw('Jarrett','deck'));
   g.draw('Brad','deck');assert.equal(g.view('Jarrett').held.card,null);assert.ok(g.view('Brad').held.card);
+  assert.deepEqual(g.view('Jarrett').lastMove,{type:'draw',player:'Brad'});
   const drawn={...g.held.card};assert.throws(()=>g.draw('Brad','deck'));
   g.discardHeld('Brad');assert.equal(g.view('Brad').turn,'Jarrett');
+  assert.deepEqual(g.view('Quinn').lastMove,{type:'discard',player:'Brad'});
   assert.deepEqual(g.discard.at(-1),drawn);assert.equal(g.players[0].cards.filter(c=>c.up).length,3);
   g.draw('Jarrett','deck');const replacement={...g.held.card};const old={...g.players[1].cards[1]};
   g.place('Jarrett',1);assert.deepEqual(g.players[1].cards[1],{...replacement,up:true});
   assert.deepEqual(g.discard.at(-1),{v:old.v,s:old.s});
+  assert.deepEqual(g.view('Quinn').lastMove,{type:'place',player:'Jarrett',index:1,source:'held'});
   assert.equal(g.players[1].cards.filter(c=>c.up).length,4);assert.equal(g.view('Brad').turn,'Quinn');
 });
 test('one finisher gives each other player exactly one final turn',()=>{
