@@ -287,7 +287,10 @@ function card(c,{action='',arg='',key='',line=false,square=false,label='',enable
   const title=count!==null?label:label+(up?' '+c.v+' '+c.s+(familyJack(c)?' — '+familyJack(c).name:''):c?' face down':' empty')+(square?' — matching square':line?' — matching line':'')+(selected?' — selected':'');
   return '<button class="'+classes+'" '+(motionKey?'data-card-id="'+esc(motionKey)+'" ':'')+'aria-label="'+esc(title)+'" '+(openingChoice?'aria-pressed="'+selected+'" ':'')+attrs(action,arg,key,active)+'>'+content+(selected?'<span class="picked-check" aria-hidden="true">✓</span>':'')+(square?'<span class="match">−20</span>':line?'<span class="match">0</span>':'')+'</button>';
 }
-function lobbyArt(){return '<div class="lobby-art"><img src="/media/golf-cart.webp?v=golf-theme" alt="Cartoon of Jarrett and Quinn riding in a golf cart while Brad swings a golf club." width="900" height="600"></div>'; }
+function lobbyArt(){
+  return '<section class="club-hero"><div class="club-crest" aria-hidden="true"><span class="crest-club club-left"></span><span class="crest-club club-right"></span><span class="crest-ball"></span></div><h1 class="club-title">Margus <span>Golf</span></h1></section>'+
+    '<div class="lobby-art"><div class="portrait-frame"><img src="/media/golf-cart.webp?v=golf-theme" alt="Cartoon of Jarrett and Quinn riding in a golf cart while Brad swings a golf club." width="900" height="600"></div></div>';
+}
 function lobby(){
   const me=state.you,host=me===state.host,activeGame=state.phase!=='lobby';
   const count=NAMES.filter(n=>state.connected[n]).length;
@@ -380,7 +383,7 @@ function results(){
 }
 function render(){
   const focused=document.activeElement?.dataset?.key;
-  if(!state){app.className='';app.innerHTML='<section class="lobby"><h2>Connecting…</h2><p>Connecting to the shared game table.</p></section>';controls.innerHTML='';return;}
+  if(!state){app.className='lobby-splash';app.innerHTML=lobbyArt()+'<section class="lobby"><h2>Connecting…</h2><p>Connecting to the shared game table.</p></section>';controls.innerHTML='';return;}
   controls.innerHTML=(state.you?'<span>'+esc(state.you)+'</span>':'')+(state.round?'<span>Round '+state.round+'/'+state.rounds+'</span>':'')+(!live?'<span>Reconnecting…</span>':'')+(state.you&&state.you===state.host&&state.phase!=='lobby'?button('Quit','lobby','','action danger small',true,'quit'):'');
   const gameEnd=state.phase==='gameEnd'&&!showFinalCards&&!showMotionBoard;
   if(state.phase==='lobby'||!state.players.some(p=>p.name===state.you)){app.className='lobby-splash';app.innerHTML=lobbyArt()+lobby();}

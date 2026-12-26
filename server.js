@@ -59,7 +59,7 @@ function act(token,a){
     requireRule(name===host,'Only the host can return to the lobby.');game.reset();
   }else throw new Error('Unknown action.');
 }
-const publicFiles={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/style.css':'style.css','/media/golf-cart.webp':'media/golf-cart.webp','/media/theme.mp3':'media/theme.mp3'};
+const publicFiles={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/style.css':'style.css','/media/golf-cart.webp':'media/golf-cart.webp','/media/coastal-course.webp':'media/coastal-course.webp','/media/theme.mp3':'media/theme.mp3'};
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp','.mp3':'audio/mpeg'};
 const server=http.createServer(async (req,res)=>{
   const url=new URL(req.url,'http://localhost');

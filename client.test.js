@@ -214,12 +214,13 @@ test('two-player lobby, waiting third seat, board and results show only the acti
   vm.runInContext(fs.readFileSync(path.join(__dirname,'public/app.js'),'utf8'),context);
   const emit=(name='Jarrett')=>source.onmessage({data:JSON.stringify(snapshot(name))});
   emit();assert.match(app.innerHTML,/primary" disabled[^>]*>Start Game/);
+  assert.match(app.innerHTML,/club-crest/);assert.match(app.innerHTML,/Margus <span>Golf/);assert.match(app.innerHTML,/portrait-frame/);
   connected.Quinn=true;emit();assert.match(app.innerHTML,/data-action="start"[^>]*>Start 2-Player Game/);
   connected.Brad=true;emit();assert.match(app.innerHTML,/Start 3-Player Game/);
   connected.Brad=false;emit();
   listener({target:{closest:()=>({dataset:{action:'start',arg:''},disabled:false,classList:{add(){}},setAttribute(){}})}});
   await new Promise(setImmediate);assert.deepEqual(calls[0].players,names);
-  assert.match(app.innerHTML,/board players-2/);assert.doesNotMatch(app.innerHTML,/Brad’s cards/);
+  assert.match(app.innerHTML,/board players-2/);assert.doesNotMatch(app.innerHTML,/Brad’s cards|club-crest|portrait-frame/);
   connected.Brad=true;emit('Brad');assert.match(app.innerHTML,/join the next game/);assert.doesNotMatch(app.innerHTML,/data-action="flip"|class="board/);assert.doesNotMatch(controls.innerHTML,/data-action="lobby"/);
   game.flip('Jarrett',[0,4,8]);game.flip('Quinn',[0,4,8]);emit();
   assert.match(app.innerHTML,/33<\/span>/);

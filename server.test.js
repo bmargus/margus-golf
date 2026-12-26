@@ -46,6 +46,11 @@ test('three network clients: join, live synchronization, reconnect, six-round re
     assert.equal(part.status,206);assert.equal(part.headers.get('content-range'),'bytes 0-127/'+audio.length);
     assert.deepEqual(Buffer.from(await part.arrayBuffer()),audio.subarray(0,128));
     assert.equal((await fetch(base+'/media/theme.mp3',{headers:{Range:'bytes=999999999-'}})).status,416);
+    const background=await fetch(base+'/media/coastal-course.webp');
+    assert.equal(background.status,200);assert.equal(background.headers.get('content-type'),'image/webp');
+    const course=Buffer.from(await background.arrayBuffer());
+    assert.equal(course.subarray(0,4).toString(),'RIFF');assert.equal(course.subarray(8,12).toString(),'WEBP');
+    assert.ok(course.length>10000);
     const art=await fetch(base+'/media/golf-cart.webp');
     assert.equal(art.status,200);assert.equal(art.headers.get('content-type'),'image/webp');
     assert.equal(Buffer.from(await art.arrayBuffer()).subarray(8,12).toString(),'WEBP');

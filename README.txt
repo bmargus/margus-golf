@@ -60,5 +60,6 @@ The supplied Margus Golf song plays from the lobby through the first-round openi
 then fades out when the first turn starts. Browsers that block autoplay
 start playback when a player selects a name or presses Play theme. Pause
 the theme independently on each device. The original song is served as MP3.
-The lobby includes an original colorful family golf-cart illustration.
+The lobby features an original photorealistic coastal golf-course backdrop and
+a framed version of the original colorful family golf-cart illustration.
 
