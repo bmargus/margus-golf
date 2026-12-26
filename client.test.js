@@ -193,3 +193,48 @@ test('motion uses private card backs, public transfers, correct destinations, an
   assert.match(ghosts[2].html,/class="card face/);assert.equal(ghosts[2].frames.at(-1).top,'180px');assert.equal(sounds.length,3);
   reduced=true;previous=snapshot();game.draw('Jarrett','deck');transition(previous,snapshot());assert.equal(ghosts.length,3);assert.equal(sounds.length,4);
 });
+
+
+test('two-player lobby, waiting third seat, board and results show only the active pair',async()=>{
+  const game=new Game(),names=['Jarrett','Quinn'];
+  const app={className:'',innerHTML:''},controls={innerHTML:''},toast={hidden:true},announcement={hidden:true,innerHTML:''};
+  let source,listener,version=0;
+  const calls=[],connected={Brad:false,Jarrett:true,Quinn:false};
+  const snapshot=(name='Jarrett')=>({...game.view(name),you:name,host:'Jarrett',connected,instance:'test',version:++version});
+  const context=vm.createContext({
+    document:{getElementById:id=>({app,'header-controls':controls,toast,announcement}[id]||null),addEventListener:(type,fn)=>{if(type==='click')listener=fn;},activeElement:null,querySelectorAll:()=>[]},
+    sessionStorage:{getItem:()=>null,setItem(){},removeItem(){}},
+    crypto:webcrypto,EventSource:class{constructor(){source=this;}},setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,
+    fetch:async(url,options)=>{
+      const request=JSON.parse(options.body);calls.push(request);
+      game.start(request.rounds,request.players);
+      return {ok:true,json:async()=>({state:snapshot()})};
+    },confirm:()=>true,console
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'public/app.js'),'utf8'),context);
+  const emit=(name='Jarrett')=>source.onmessage({data:JSON.stringify(snapshot(name))});
+  emit();assert.match(app.innerHTML,/primary" disabled[^>]*>Start Game/);
+  connected.Quinn=true;emit();assert.match(app.innerHTML,/data-action="start"[^>]*>Start 2-Player Game/);
+  connected.Brad=true;emit();assert.match(app.innerHTML,/Start 3-Player Game/);
+  connected.Brad=false;emit();
+  listener({target:{closest:()=>({dataset:{action:'start',arg:''},disabled:false,classList:{add(){}},setAttribute(){}})}});
+  await new Promise(setImmediate);assert.deepEqual(calls[0].players,names);
+  assert.match(app.innerHTML,/board players-2/);assert.doesNotMatch(app.innerHTML,/Brad’s cards/);
+  connected.Brad=true;emit('Brad');assert.match(app.innerHTML,/join the next game/);assert.doesNotMatch(app.innerHTML,/data-action="flip"|class="board/);assert.doesNotMatch(controls.innerHTML,/data-action="lobby"/);
+  game.flip('Jarrett',[0,4,8]);game.flip('Quinn',[0,4,8]);emit();
+  assert.match(app.innerHTML,/33<\/span>/);
+  game.players[0].cards.forEach((c,i)=>{c.up=i!==1;});game.place('Jarrett',1);emit('Quinn');
+  assert.match(announcement.innerHTML,/Quinn has one final turn remaining/);
+  assert.match(app.innerHTML,/Quinn has one final turn remaining/);
+  assert.doesNotMatch(app.innerHTML,/undefined|Quinn each/);
+  game.place('Quinn',1);emit();
+  for(let round=2;round<=6;round++){
+    game.nextRound();for(const n of names)game.flip(n,[0,4,8]);
+    while(game.phase==='playing'){const p=game.players[game.turn],i=p.cards.findIndex(c=>!c.up);game.place(p.name,i<0?0:i);}
+  }
+  emit();assert.match(app.innerHTML,/standings players-2/);
+  assert.match(app.innerHTML,/Round-by-round scorecard/);assert.match(app.innerHTML,/Comparative statistics/);
+  assert.equal((app.innerHTML.match(/<polyline/g)||[]).length,2);
+  assert.doesNotMatch(app.innerHTML,/Brad|undefined|NaN/);
+  emit('Brad');assert.match(app.innerHTML,/join the next game/);assert.doesNotMatch(app.innerHTML,/Comparative statistics/);
+});

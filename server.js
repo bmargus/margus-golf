@@ -14,8 +14,10 @@ const online=name=>[...streams.keys()].some(t=>nameOf(t)===name);
 const connected=()=>Object.fromEntries(NAMES.map(n=>[n,online(n)]));
 function view(token){return {...game.view(nameOf(token)),you:nameOf(token),host,connected:connected(),version,instance};}
 function sendState(token,res){res.write('data: '+JSON.stringify(view(token))+'\n\n');}
+const participating=name=>game.players.some(p=>p.name===name);
 function chooseHost(){
-  if(game.phase==='lobby'&&(!host||!online(host)))host=NAMES.find(online)||null;
+  const eligible=game.phase==='lobby'?NAMES:game.players.map(p=>p.name);
+  if(!eligible.includes(host)||!online(host))host=eligible.find(online)||null;
 }
 function broadcast(){chooseHost();version++;for(const [t,res] of streams)sendState(t,res);}
 function json(res,code,data){res.writeHead(code,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data));}
@@ -28,18 +30,23 @@ function act(token,a){
     requireRule(game.phase==='lobby'||!name||name===a.name,'You cannot change players during a game.');
     requireRule(![...streams.keys()].some(t=>t!==token&&nameOf(t)===a.name),'That player is already connected.');
     for(const [t,n] of clients)if(t!==token&&n===a.name)clients.delete(t);
-    clients.set(token,a.name);if(!host)host=a.name;return;
+    clients.set(token,a.name);if(!host&&(game.phase==='lobby'||participating(a.name)))host=a.name;return;
   }
   requireRule(name,'Choose your name first.');
   if(a.type==='leave'){
-    requireRule(game.phase==='lobby','You cannot change players during a game.');
+    requireRule(game.phase==='lobby'||!participating(name),'You cannot change players during a game.');
     clients.delete(token);if(host===name)host=null;return;
   }
   if(a.type==='start'){
     requireRule(name===host,'Only the host can start.');
-    requireRule(NAMES.every(online),'All three players must join first.');
-    game.start(a.rounds);return;
+    requireRule(a.id===game.id,'The game has changed. Please try again.');
+    const roster=NAMES.filter(online);
+    requireRule(roster.length>=2,'At least two players must join first.');
+    // Reject a stale Start button when someone joins or disconnects at the same moment.
+    if(a.players!==undefined)requireRule(Array.isArray(a.players)&&a.players.length===roster.length&&roster.every(n=>a.players.includes(n)),'The connected players changed. Please review the lobby and start again.');
+    game.start(a.rounds,roster);return;
   }
+  requireRule(participating(name),'You are waiting for the next game.');
   requireRule(a.id===game.id&&a.round===game.round,'The game has changed. Please try again.');
   // Opening choices are independent: all three cards flip atomically, without a global revision race.
   if(a.type==='flip'){game.flip(name,a.indices);return;}
@@ -107,3 +114,4 @@ const server=http.createServer(async (req,res)=>{
 const heartbeat=setInterval(()=>{for(const res of streams.values())res.write(': heartbeat\n\n');},15000);
 heartbeat.unref();
 server.listen(process.env.PORT||3000,()=>console.log('Margus Golf ready'));
+

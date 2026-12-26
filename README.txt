@@ -1,4 +1,4 @@
-MARGUS GOLF - THREE-PLAYER FAMILY GAME
+MARGUS GOLF - TWO- OR THREE-PLAYER FAMILY GAME
 
 Deployment: Keep the existing Render Node Web Service linked to this repository.
 Build command: npm install
@@ -7,9 +7,14 @@ Test command: npm test
 Use one instance, since the shared game is stored in server memory.
 Node 18+ is required. No external runtime dependencies.
 
-Open the same website on three devices. Choose Brad, Jarrett or Quinn.
+Open the same website on two or three devices. Choose Brad, Jarrett or Quinn.
 The first connected player is the host and chooses six or nine rounds.
-All three players must join before starting. No room codes.
+As soon as at least two players join, the host can start a two- or three-player game.
+The connected players at the moment Start is pressed are the participants for
+the entire game. A third player can join while a two-player game is running
+and wait for the next game; he does not interrupt play. Return to the lobby
+to start with the newly connected players. If the host disconnects, another
+connected participant becomes host. No room codes.
 To reconnect, refresh the page or select your own name on a new device once
 the previous connection has closed. Only one connection per name is allowed.
 
@@ -17,14 +22,14 @@ RULES
 - Fresh shuffled standard 52-card deck each round; no jokers.
 - Nine face-down cards per player. Each selects three, can deselect any
   before confirmation, and presses Flip to reveal them together. Play begins
-  only once all three players confirm.
+  only once all participating players confirm.
 - At the start of a turn, click any of your nine cards to replace it with
   the top discard in one step. The replaced card lands face up on the discard pile.
 - Or click the center deck to reveal a new card privately. Then click any
   of your nine cards to replace it, or click the discard pile to discard
   the drawn card without flipping or replacing any card. The draw-pile count
   is on the deck itself; the separate drawn slot is face up only for its owner.
-- Card transfers animate for all three players, with optional sound effects.
+- Card transfers animate for all participating players, with optional sound effects.
   Round-start and final-turn announcements are visible to everyone.
 - A=1, 2=-2, 3-10=face value, J/Q=10, K=0.
 - Three same-rank cards in any complete row, column or diagonal score zero.
@@ -56,3 +61,4 @@ then fades out when the first turn starts. Browsers that block autoplay
 start playback when a player selects a name or presses Play theme. Pause
 the theme independently on each device. The original song is served as MP3.
 The lobby includes an original colorful family golf-cart illustration.
+

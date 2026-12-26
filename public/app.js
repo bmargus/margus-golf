@@ -100,8 +100,9 @@ function announce(title,detail='',duration=2400){
   el.hidden=false;
   announcementTimer=setTimeout(()=>{el.hidden=true;},duration);
 }
+function finalTurnText(names){return names.length===1?names[0]+' has one final turn remaining.':names.join(' and ')+' each have one final turn.';}
 function syncAnnouncements(previous,next){
-  if(!next.you||next.phase==='lobby'){
+  if(!next.players.some(p=>p.name===next.you)||next.phase==='lobby'){
     roundAnnouncementKey='';clearTimeout(announcementTimer);
     const el=document.getElementById('announcement');if(el)el.hidden=true;return;
   }
@@ -113,7 +114,7 @@ function syncAnnouncements(previous,next){
     chime(final);cardSound(.12);cardSound(.22);cardSound(.32);
   }
   if(previous&&previous.id===next.id&&previous.round===next.round&&!previous.finisher&&next.finisher&&next.phase==='playing'){
-    announce(next.finisher+' has revealed all nine cards!',next.finalTurns.join(' and ')+' each have one final turn.',3600);chime(true);
+    announce(next.finisher+' has revealed all nine cards!',finalTurnText(next.finalTurns),3600);chime(true);
   }
 }
 function motionElements(){return [...document.querySelectorAll('[data-card-id]')];}
@@ -146,7 +147,7 @@ function flyCard(c,owner,from,to,target,delay=0){
 }
 function motionFor(previous,next,before){
   const m=next.lastMove;
-  if(!previous||!previous.you||!next.you||previous.id!==next.id||previous.round!==next.round||next.rev!==previous.rev+1||!m)return;
+  if(!previous||!previous.you||!next.players.some(p=>p.name===next.you)||previous.id!==next.id||previous.round!==next.round||next.rev!==previous.rev+1||!m)return;
   if(m.type==='flip'){
     m.indices.forEach((i,j)=>{
       cardSound(j*.045,'flip');
@@ -240,7 +241,7 @@ async function send(type,arg,el){
   if(!live||pending||!state)return;
   const data={token,type,id:state.id,round:state.round,rev:state.rev};
   if(type==='join')data.name=arg;
-  if(type==='start')data.rounds=roundChoice;
+  if(type==='start'){data.rounds=roundChoice;data.players=NAMES.filter(n=>state.connected[n]);}
   if(type==='place')data.index=Number(arg);
   if(type==='flip'){if(selectedOpening.length!==3)return;data.indices=[...selectedOpening];}
   if(type==='draw')data.source=arg;
@@ -288,10 +289,12 @@ function card(c,{action='',arg='',key='',line=false,square=false,label='',enable
 }
 function lobbyArt(){return '<div class="lobby-art"><img src="/media/golf-cart.webp?v=golf-theme" alt="Cartoon of Jarrett and Quinn riding in a golf cart while Brad swings a golf club." width="900" height="600"></div>'; }
 function lobby(){
-  const me=state.you,host=me===state.host;
-  if(!me)return '<section class="lobby"><h2>Choose your name</h2><div class="choices">'+NAMES.map(n=>button('<strong '+nameStyle(n)+'>'+n+'</strong>'+(!state.connected[n]?'':'<span>Connected</span>'),'join',n,'action choice',!state.connected[n],'join-'+n)).join('')+'</div><p>Each player joins from his own device.</p></section>';
+  const me=state.you,host=me===state.host,activeGame=state.phase!=='lobby';
+  const count=NAMES.filter(n=>state.connected[n]).length;
+  if(activeGame&&me)return '<section class="lobby"><h2>Welcome, '+esc(me)+'</h2><p>'+esc(state.players.map(p=>p.name).join(' and '))+' are playing Margus Golf.</p><p>You’re connected and can join the next game when this one ends.</p>'+button('Change name','leave','','action quiet small')+'</section>';
+  if(!me)return '<section class="lobby"><h2>Choose your name</h2><div class="choices">'+NAMES.map(n=>button('<strong '+nameStyle(n)+'>'+n+'</strong>'+(!state.connected[n]?'':'<span>Connected</span>'),'join',n,'action choice',!state.connected[n],'join-'+n)).join('')+'</div><p>Each player joins from his own device. '+(activeGame?'Rejoin your seat or wait for the next game.':'Any two or all three can play.')+'</p></section>';
   return '<section class="lobby"><h2>Welcome, '+esc(me)+'</h2><div class="choices">'+NAMES.map(n=>'<div class="seat '+(state.connected[n]?'ready':'')+'"><span '+nameStyle(n)+'>'+n+(n===me?' (you)':'')+'</span><small>'+(state.connected[n]?'✓ Connected':'Waiting to join')+(n===state.host?' · Host':'')+'</small></div>').join('')+'</div>'+
-    (host?'<h3>Choose the number of rounds</h3><div class="choices two">'+[6,9].map(n=>'<button class="action choice '+(roundChoice===n?'selected':'')+'" aria-pressed="'+(roundChoice===n)+'" '+attrs('roundChoice',n,'rounds-'+n,live&&!pending)+'>'+n+' rounds<span>'+(roundChoice===n?'✓ Selected':'Select')+'</span></button>').join('')+'</div>'+button('Start Game','start','','action primary',NAMES.every(n=>state.connected[n]))+(NAMES.every(n=>state.connected[n])?'':'<p>Waiting for the other players.</p>'):'<p>Welcome! Waiting for '+esc(state.host||'the host')+' to start.</p>')+button('Change name','leave','','action quiet small')+'</section>';
+    (host?'<h3>Choose the number of rounds</h3><div class="choices two">'+[6,9].map(n=>'<button class="action choice '+(roundChoice===n?'selected':'')+'" aria-pressed="'+(roundChoice===n)+'" '+attrs('roundChoice',n,'rounds-'+n,live&&!pending)+'>'+n+' rounds<span>'+(roundChoice===n?'✓ Selected':'Select')+'</span></button>').join('')+'</div>'+button(count>=2?'Start '+count+'-Player Game':'Start Game','start','','action primary',count>=2)+(count<2?'<p>Waiting for at least one more player.</p>':count===2?'<p>Start with the two connected players, or wait for the third.</p>':'<p>All three players are ready.</p>'):'<p>Welcome! Waiting for '+esc(state.host||'the host')+' to start.</p>')+button('Change name','leave','','action quiet small')+'</section>';
 }
 function board(){
   const me=state.you,opening=state.phase==='opening',playing=state.phase==='playing',ended=!opening&&!playing,myTurn=playing&&state.turn===me;
@@ -300,7 +303,7 @@ function board(){
   let heading,instruction,note='';
   if(opening){
     heading=mine&&mine.revealed===0?selectedOpening.length+' of 3 selected':'Opening cards confirmed';
-    instruction=mine&&mine.revealed===0?'Choose three cards. Click again to deselect, then click Flip.':'Waiting for the other players to confirm their three cards.';
+    instruction=mine&&mine.revealed===0?'Choose three cards. Click again to deselect, then click Flip.':(state.players.length===2?'Waiting for the other player to confirm his three cards.':'Waiting for the other players to confirm their three cards.');
   }else if(playing){
     heading=(myTurn?'Your turn':state.turn+'’s turn')+(state.finisher?' · Final turn':'');
     if(myTurn&&held)instruction='Click any card in your grid to replace it, or click the discard pile to discard the drawn card.';
@@ -311,7 +314,7 @@ function board(){
     instruction=state.log+' All cards have been revealed.';
   }
   const pile=(c,label,id,action,arg,enabled,extra='',ariaLabel=label,count=null)=>'<div class="pile '+extra+'">'+card(c,{label:ariaLabel,action,arg,key:'pile-'+id,motionKey:'pile-'+id,enabled,count})+'<span>'+esc(label)+(c?.up&&c.v?' · <b class="pile-value">'+esc(c.v+c.s)+'</b>':'')+'</span></div>';
-  const finalNote=playing&&state.finisher?'<div class="final-notice" role="status">'+esc(state.finisher)+' has revealed all nine cards! <span>'+esc(state.finalTurns.length===2?state.finalTurns.join(' and ')+' each have one final turn.':state.finalTurns[0]+' has one final turn remaining.')+'</span></div>':'';
+  const finalNote=playing&&state.finisher?'<div class="final-notice" role="status">'+esc(state.finisher)+' has revealed all nine cards! <span>'+esc(finalTurnText(state.finalTurns))+'</span></div>':'';
   let toolbar='<div class="toolbar"><div class="instructions"><strong>'+esc(heading)+'</strong><p>'+esc(instruction)+'</p>'+finalNote+(note?'<p class="note">'+esc(note)+'</p>':'')+'<p id="reminder" class="note" hidden></p></div>';
   if(opening){
     if(mine&&mine.revealed===0)toolbar+='<div class="opening-controls">'+button('Flip','flip','','action primary flip-button',selectedOpening.length===3)+'</div>';
@@ -341,44 +344,46 @@ function board(){
       return card(c,{action:reveal?'selectOpening':replace?'place':'',arg:i,key:p.name+'-card-'+i,motionKey:p.name+'-card-'+i,owner:p.name,openingChoice:choosing,selected,celebrate:!!combo&&combo.cells.includes(i),line:p.visible.lineCells.includes(i),square:p.visible.squareCells.includes(i),label:p.name+' row '+(Math.floor(i/3)+1)+' column '+(i%3+1)});
     }).join('')+'</div></section>';
   }).join('');
-  return toolbar+'<div class="board">'+cards+'</div><div class="footnote">Matching row, column or diagonal: 0 points · Matching adjacent 2 × 2 square: −20 · Lowest total wins</div>';
+  return toolbar+'<div class="board players-'+state.players.length+'">'+cards+'</div><div class="footnote">Matching row, column or diagonal: 0 points · Matching adjacent 2 × 2 square: −20 · Lowest total wins</div>';
 }
 function scorecard(){
-  const results=state.results;
-  return '<section class="resultpanel"><h3>Round-by-round scorecard</h3><table><thead><tr><th>Round</th>'+NAMES.map(n=>'<th '+nameStyle(n)+'>'+n+'</th>').join('')+'</tr></thead><tbody>'+results.map(r=>{
-    const low=Math.min(...r.players.map(p=>p.points));return '<tr><th>'+r.round+'</th>'+NAMES.map(n=>{const s=r.players.find(p=>p.name===n).points;return '<td class="'+(s===low?'bestvalue':'')+'">'+signed(s)+'</td>';}).join('')+'</tr>';
-  }).join('')+'</tbody><tfoot><tr><th>Total</th>'+NAMES.map(n=>'<td>'+signed(state.totals[n])+'</td>').join('')+'</tr></tfoot></table><p>Green indicates the lowest score in each round, including ties.</p></section>';
+  const results=state.results,names=state.players.map(p=>p.name);
+  return '<section class="resultpanel"><h3>Round-by-round scorecard</h3><table><thead><tr><th>Round</th>'+names.map(n=>'<th '+nameStyle(n)+'>'+n+'</th>').join('')+'</tr></thead><tbody>'+results.map(r=>{
+    const low=Math.min(...r.players.map(p=>p.points));return '<tr><th>'+r.round+'</th>'+names.map(n=>{const s=r.players.find(p=>p.name===n).points;return '<td class="'+(s===low?'bestvalue':'')+'">'+signed(s)+'</td>';}).join('')+'</tr>';
+  }).join('')+'</tbody><tfoot><tr><th>Total</th>'+names.map(n=>'<td>'+signed(state.totals[n])+'</td>').join('')+'</tr></tfoot></table><p>Green indicates the lowest score in each round, including ties.</p></section>';
 }
 function graph(){
-  const series=Object.fromEntries(NAMES.map(n=>[n,[0]]));
+  const names=state.players.map(p=>p.name);
+  const series=Object.fromEntries(names.map(n=>[n,[0]]));
   for(const r of state.results)for(const p of r.players)series[p.name].push(series[p.name].at(-1)+p.points);
   const vals=Object.values(series).flat(),lo=Math.min(...vals),hi=Math.max(...vals);
   const step=Math.max(1,Math.ceil((hi-lo)/5/5)*5);
   const bottom=Math.floor(lo/step)*step,top=Math.max(bottom+step,Math.ceil(hi/step)*step);
   const W=640,H=275,L=48,R=24,T=15,B=34,x=i=>L+i*(W-L-R)/state.results.length,y=v=>T+(top-v)*(H-T-B)/(top-bottom);
-  let svg='<svg class="chart" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Line graph of all three players’ cumulative scores; exact values are in the scorecard">';
+  let svg='<svg class="chart" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Line graph of participating players’ cumulative scores; exact values are in the scorecard">';
   for(let v=bottom;v<=top;v+=step){svg+='<line x1="'+L+'" y1="'+y(v)+'" x2="'+(W-R)+'" y2="'+y(v)+'" stroke="#668977" stroke-opacity=".5"/><text x="'+(L-8)+'" y="'+(y(v)+4)+'" text-anchor="end" fill="#c6d9cc" font-size="12">'+signed(v)+'</text>';}
   for(let i=0;i<=state.results.length;i++)svg+='<text x="'+x(i)+'" y="'+(H-13)+'" text-anchor="middle" fill="#c6d9cc" font-size="12">'+i+'</text>';
-  for(const n of NAMES){svg+='<polyline fill="none" stroke="'+COLORS[n]+'" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="'+series[n].map((v,i)=>x(i)+','+y(v)).join(' ')+'"/>'+series[n].map((v,i)=>'<circle cx="'+x(i)+'" cy="'+y(v)+'" r="3" fill="'+COLORS[n]+'"><title>'+n+', round '+i+': '+v+'</title></circle>').join('');}
-  return '<section class="resultpanel"><h3>Cumulative score by round</h3>'+svg+'</svg><div class="legend">'+NAMES.map(n=>'<span><i style="background:'+COLORS[n]+'"></i>'+n+'</span>').join('')+'</div><p>Lower scores are better.</p></section>';
+  for(const n of names){svg+='<polyline fill="none" stroke="'+COLORS[n]+'" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="'+series[n].map((v,i)=>x(i)+','+y(v)).join(' ')+'"/>'+series[n].map((v,i)=>'<circle cx="'+x(i)+'" cy="'+y(v)+'" r="3" fill="'+COLORS[n]+'"><title>'+n+', round '+i+': '+v+'</title></circle>').join('');}
+  return '<section class="resultpanel"><h3>Cumulative score by round</h3>'+svg+'</svg><div class="legend">'+names.map(n=>'<span><i style="background:'+COLORS[n]+'"></i>'+n+'</span>').join('')+'</div><p>Lower scores are better.</p></section>';
 }
 function stats(){
+  const names=state.players.map(p=>p.name);
   const rows=[['Rounds won','wins'],['Best round','best'],['Worst round','worst'],['Average round score','average','decimal'],['Matching horizontal rows','rows'],['Matching vertical columns','columns'],['Matching diagonals','diagonals'],['Four-card squares','squares'],['Net points saved by matches','saved'],['Rounds finished first','first'],['Average opening score','opening','decimal'],['Draws from discard pile','discardPct','percent'],['Largest deficit to leader','deficit']];
   const cell=(v,fmt)=>fmt==='decimal'?v.toFixed(1).replace('-','−'):fmt==='percent'?v.toFixed(0)+'%':signed(v);
-  return '<section class="resultpanel"><h3>Comparative statistics</h3><table><thead><tr><th>Statistic</th>'+NAMES.map(n=>'<th '+nameStyle(n)+'>'+n+'</th>').join('')+'</tr></thead><tbody>'+rows.map(([label,key,fmt])=>'<tr><th>'+label+'</th>'+NAMES.map(n=>'<td>'+cell(state.summary[n][key],fmt)+'</td>').join('')+'</tr>').join('')+'</tbody></table><p>Combinations are counted at final scoring; tied rounds count as a win for each tied player. Net points saved compares the raw card values with the actual scored total. Largest deficit is measured at the end of each round.</p></section>';
+  return '<section class="resultpanel"><h3>Comparative statistics</h3><table><thead><tr><th>Statistic</th>'+names.map(n=>'<th '+nameStyle(n)+'>'+n+'</th>').join('')+'</tr></thead><tbody>'+rows.map(([label,key,fmt])=>'<tr><th>'+label+'</th>'+names.map(n=>'<td>'+cell(state.summary[n][key],fmt)+'</td>').join('')+'</tr>').join('')+'</tbody></table><p>Combinations are counted at final scoring; tied rounds count as a win for each tied player. Net points saved compares the raw card values with the actual scored total. Largest deficit is measured at the end of each round.</p></section>';
 }
 function results(){
-  const sorted=[...NAMES].sort((a,b)=>state.totals[a]-state.totals[b]);
+  const sorted=state.players.map(p=>p.name).sort((a,b)=>state.totals[a]-state.totals[b]);
   const low=state.totals[sorted[0]],winners=sorted.filter(n=>state.totals[n]===low);
   const gap=state.totals[sorted[1]]-low;
-  return '<section class="resultheading"><h2>'+winners.join(' &amp; ')+(winners.length>1?' tie for first!':' wins!')+'</h2><p>'+signed(low)+' points over '+state.rounds+' rounds'+(winners.length===1?' · Margin: '+gap+' points':'')+'</p><div class="standings">'+sorted.map(n=>'<div class="standing '+(winners.includes(n)?'winner':'')+'"><span '+nameStyle(n)+'>'+n+'</span><strong>'+signed(state.totals[n])+'</strong></div>').join('')+'</div></section>'+scorecard()+graph()+stats()+'<div class="resultsactions">'+button('View final cards','finalCards','','action')+(state.you===state.host?button('New game','lobby','','action primary'):'<span class="waiting">Waiting for host to start a new game.</span>')+'</div>';
+  return '<section class="resultheading"><h2>'+winners.join(' &amp; ')+(winners.length>1?' tie for first!':' wins!')+'</h2><p>'+signed(low)+' points over '+state.rounds+' rounds'+(winners.length===1?' · Margin: '+gap+' points':'')+'</p><div class="standings players-'+state.players.length+'">'+sorted.map(n=>'<div class="standing '+(winners.includes(n)?'winner':'')+'"><span '+nameStyle(n)+'>'+n+'</span><strong>'+signed(state.totals[n])+'</strong></div>').join('')+'</div></section>'+scorecard()+graph()+stats()+'<div class="resultsactions">'+button('View final cards','finalCards','','action')+(state.you===state.host?button('New game','lobby','','action primary'):'<span class="waiting">Waiting for host to start a new game.</span>')+'</div>';
 }
 function render(){
   const focused=document.activeElement?.dataset?.key;
   if(!state){app.className='';app.innerHTML='<section class="lobby"><h2>Connecting…</h2><p>Connecting to the shared game table.</p></section>';controls.innerHTML='';return;}
   controls.innerHTML=(state.you?'<span>'+esc(state.you)+'</span>':'')+(state.round?'<span>Round '+state.round+'/'+state.rounds+'</span>':'')+(!live?'<span>Reconnecting…</span>':'')+(state.you&&state.you===state.host&&state.phase!=='lobby'?button('Quit','lobby','','action danger small',true,'quit'):'');
   const gameEnd=state.phase==='gameEnd'&&!showFinalCards&&!showMotionBoard;
-  if(!state.you||state.phase==='lobby'){app.className='lobby-splash';app.innerHTML=lobbyArt()+lobby();}
+  if(state.phase==='lobby'||!state.players.some(p=>p.name===state.you)){app.className='lobby-splash';app.innerHTML=lobbyArt()+lobby();}
   else if(gameEnd){app.className='results';app.innerHTML=results();}
   else {app.className='game';app.innerHTML=board();}
   if(focused){const next=[...document.querySelectorAll('[data-key]')].find(el=>el.dataset.key===focused);if(next&&!next.disabled)next.focus({preventScroll:true});}
@@ -388,7 +393,8 @@ function updateReminder(){
   const t=document.getElementById('reminder');if(!t||!state)return;
   const show=state.phase==='playing'&&state.turnSince&&Date.now()-state.turnSince>=30000;
   t.hidden=!show;
-  if(show)t.textContent=state.turn===state.you?'The other players are waiting for your move.':'Waiting for '+state.turn+' to take their turn.';
+  if(show)t.textContent=state.turn===state.you?(state.players.length===2?'The other player is waiting for your move.':'The other players are waiting for your move.'):'Waiting for '+state.turn+' to take their turn.';
 }
 setInterval(updateReminder,1000);
 render();
+

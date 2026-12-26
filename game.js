@@ -31,16 +31,17 @@ class Game{
     this.players=[];this.deck=[];this.discard=[];this.held=null;this.turn=0;
     this.finisher=null;this.finalTurns=[];this.results=[];this.log='';this.turnSince=null;this.lastMove=null;
   }
-  start(rounds){
+  start(rounds,names=NAMES){
     requireRule(this.phase==='lobby','A game is already in progress.');
     requireRule([6,9].includes(rounds),'Choose six or nine rounds.');
+    requireRule(Array.isArray(names)&&[2,3].includes(names.length)&&new Set(names).size===names.length&&names.every(n=>NAMES.includes(n)),'Choose two or three different family players.');
     this.rounds=rounds;
-    this.players=NAMES.map(name=>({name,cards:[],stats:freshStats()}));
+    this.players=NAMES.filter(name=>names.includes(name)).map(name=>({name,cards:[],stats:freshStats()}));
     this.startRound();
   }
   startRound(){
     this.round++;this.phase='opening';this.deck=this.deckFactory();this.discard=[];this.held=null;
-    this.finisher=null;this.finalTurns=[];this.turn=(this.round-1)%3;this.turnSince=null;
+    this.finisher=null;this.finalTurns=[];this.turn=(this.round-1)%this.players.length;this.turnSince=null;
     for(const p of this.players){p.cards=Array.from({length:9},()=>({...this.deck.pop(),up:false}));p.stats=freshStats();}
     this.discard.push(this.deck.pop());
     this.log='Everyone selects three cards and confirms with Flip.';this.lastMove={type:'deal'};this.rev++;
@@ -99,14 +100,14 @@ class Game{
   endTurn(p){
     const alreadyFinishing=this.finisher!==null;
     if(!alreadyFinishing&&p.cards.every(c=>c.up)){
-      this.finisher=p.name;this.finalTurns=NAMES.filter(n=>n!==p.name);
+      this.finisher=p.name;this.finalTurns=this.players.map(player=>player.name).filter(n=>n!==p.name);
     }else if(alreadyFinishing){
       this.finalTurns=this.finalTurns.filter(n=>n!==p.name);
     }
     // A last card drawn from the deck is resolved normally; no further turn starts.
     if(this.deck.length===0){this.finishRound('The draw pile ran out.');return;}
     if(alreadyFinishing&&!this.finalTurns.length){this.finishRound('All final turns are complete.');return;}
-    this.turn=(this.turn+1)%3;this.turnSince=Date.now();
+    this.turn=(this.turn+1)%this.players.length;this.turnSince=Date.now();
     if(!alreadyFinishing&&this.finisher)this.log=this.finisher+' revealed all nine cards. Everyone else has one final turn.';
   }
   finishRound(reason){
@@ -120,9 +121,10 @@ class Game{
     this.log=reason;
   }
   nextRound(){requireRule(this.phase==='roundEnd','The round is not complete.');this.startRound();}
-  totals(){return Object.fromEntries(NAMES.map(name=>[name,this.results.reduce((sum,r)=>sum+r.players.find(p=>p.name===name).points,0)]));}
+  totals(){return Object.fromEntries(this.players.map(({name})=>[name,this.results.reduce((sum,r)=>sum+r.players.find(p=>p.name===name).points,0)]));}
   summary(){
-    const cumulative=Object.fromEntries(NAMES.map(n=>[n,0])),out=Object.fromEntries(NAMES.map(n=>[n,{wins:0,best:Infinity,worst:-Infinity,average:0,rows:0,columns:0,diagonals:0,squares:0,saved:0,first:0,opening:0,draws:0,discardDraws:0,deficit:0}]));
+    const names=this.players.map(p=>p.name);
+    const cumulative=Object.fromEntries(names.map(n=>[n,0])),out=Object.fromEntries(names.map(n=>[n,{wins:0,best:Infinity,worst:-Infinity,average:0,rows:0,columns:0,diagonals:0,squares:0,saved:0,first:0,opening:0,draws:0,discardDraws:0,deficit:0}]));
     for(const r of this.results){
       const low=Math.min(...r.players.map(p=>p.points));
       for(const p of r.players){
@@ -133,14 +135,14 @@ class Game{
         if(p.first)s.first++;
       }
       const leader=Math.min(...Object.values(cumulative));
-      for(const n of NAMES)out[n].deficit=Math.max(out[n].deficit,cumulative[n]-leader);
+      for(const n of names)out[n].deficit=Math.max(out[n].deficit,cumulative[n]-leader);
     }
     for(const s of Object.values(out)){s.average/=this.results.length||1;s.opening/=this.results.length||1;s.discardPct=s.draws?100*s.discardDraws/s.draws:0;}
     return out;
   }
   view(name){
     const ending=this.phase==='roundEnd'||this.phase==='gameEnd';
-    return {id:this.id,rev:this.rev,phase:this.phase,round:this.round,rounds:this.rounds,turn:NAMES[this.turn],finisher:this.finisher,finalTurns:[...this.finalTurns],turnSince:this.turnSince,
+    return {id:this.id,rev:this.rev,phase:this.phase,round:this.round,rounds:this.rounds,turn:this.players[this.turn]?.name||null,finisher:this.finisher,finalTurns:[...this.finalTurns],turnSince:this.turnSince,
       deckCount:this.deck.length,discard:this.discard.at(-1)||null,lastMove:this.lastMove,
       held:this.held?{owner:this.held.owner,source:this.held.source,card:this.held.owner===name?this.held.card:null}:null,
       players:this.players.map(p=>({name:p.name,cards:p.cards.map(c=>c.up?{...c}:{up:false}),visible:score(p.cards),revealed:p.cards.filter(c=>c.up).length})),
@@ -148,3 +150,4 @@ class Game{
   }
 }
 module.exports={Game,NAMES,makeDeck,score,value};
+

@@ -117,3 +117,56 @@ for(const rounds of [6,9])test('complete '+rounds+'-round games with card conser
   assert.equal(g.phase,'gameEnd');
   for(const n of NAMES){assert.equal(g.totals()[n],g.results.reduce((s,r)=>s+r.players.find(p=>p.name===n).points,0));assert.ok(Number.isFinite(g.summary()[n].opening));}
 });
+
+const pairs=[['Brad','Jarrett'],['Brad','Quinn'],['Jarrett','Quinn']];
+test('roster must contain two or three distinct family members',()=>{
+  for(const roster of [[],['Brad'],['Brad','Brad'],['Brad','Stranger'],NAMES.concat('Brad'),null]){
+    const g=new Game();assert.throws(()=>g.start(6,roster));assert.equal(g.phase,'lobby');
+  }
+});
+for(const names of pairs){
+  const absent=NAMES.find(n=>!names.includes(n));
+  for(const rounds of [6,9])test('complete '+rounds+'-round game: '+names.join(' / '),()=>{
+    const g=new Game();g.start(rounds,names);
+    for(let r=1;r<=rounds;r++){
+      assert.equal(g.deck.length,33);assert.equal(g.view(names[0]).turn,names[(r-1)%2]);
+      assert.deepEqual(g.players.map(p=>p.name),names);
+      assert.throws(()=>g.flip(absent,[0,1,2]));
+      g.flip(names[0],[0,1,2]);assert.equal(g.phase,'opening');
+      g.flip(names[1],[0,1,2]);assert.equal(g.phase,'playing');
+      const starter=names[(r-1)%2],other=names[r%2];
+      assert.throws(()=>g.draw(absent,'deck'));
+      g.draw(starter,'deck');assert.equal(g.view(other).held.card,null);assert.equal(g.view(absent).held.card,null);
+      assert.ok(g.view(starter).held.card);
+      g.discardHeld(starter);assert.equal(g.view(other).turn,other);
+      g.place(other,0);assert.equal(g.view(starter).turn,starter);
+      if(r===1){
+        for(let i=0;i<32;i++){const n=g.view(null).turn;g.draw(n,'deck');g.discardHeld(n);}
+        assert.equal(g.results.at(-1).reason,'The draw pile ran out.');
+      }else{
+        let turns=0;
+        while(g.phase==='playing'){
+          assert.ok(turns++<20);
+          const p=g.players[g.turn],hidden=p.cards.findIndex(c=>!c.up);
+          g.place(p.name,hidden<0?0:hidden);
+          if(g.phase==='playing'&&g.finisher){
+            assert.deepEqual(g.finalTurns,names.filter(n=>n!==g.finisher));
+            assert.equal(g.view(null).turn,g.finalTurns[0]);
+          }
+        }
+        assert.equal(g.results.at(-1).reason,'All final turns are complete.');
+      }
+      assert.deepEqual(g.results.at(-1).players.map(p=>p.name),names);
+      const cards=[...g.players.flatMap(p=>p.cards),...g.deck,...g.discard];
+      assert.equal(cards.length,52);assert.equal(new Set(cards.map(c=>c.v+c.s)).size,52);
+      assert.ok(g.players.every(p=>p.cards.every(c=>c.up)));
+      if(r<rounds)g.nextRound();
+    }
+    assert.equal(g.phase,'gameEnd');
+    assert.deepEqual(Object.keys(g.totals()),names);assert.deepEqual(Object.keys(g.summary()),names);
+    for(const name of names){
+      assert.equal(g.totals()[name],g.results.reduce((s,r)=>s+r.players.find(p=>p.name===name).points,0));
+      assert.ok(Object.values(g.summary()[name]).every(Number.isFinite));
+    }
+  });
+}

@@ -59,7 +59,7 @@
 @media(max-width:650px){.custom-index{font-size:clamp(9px,20cqw,15px)}.custom-name{font-size:clamp(7px,16cqw,13px)}.custom-portrait{width:88%}.pile .card{width:44px;height:61px}}
 @media(max-height:540px) and (min-width:651px){.pile .card{width:36px;height:50px}.custom-index{font-size:clamp(9px,min(20cqw,17cqh),19px)}}
 
-/* Opening title screen: the illustration is absent from the three-player board. */
+/* Opening title screen: the illustration is absent from the game board. */
 .header-right{display:flex;align-items:center;justify-content:flex-end;gap:clamp(5px,1vw,14px);min-width:0}
 #theme-toggle{white-space:nowrap;color:var(--gold);border-color:#b6a467;min-height:32px}
 #theme-toggle[hidden]{display:none}
@@ -93,3 +93,7 @@
 @media(max-width:650px){.deck-count{font-size:28px}.sfx-toggle{font-size:11px;min-width:62px}.final-notice{font-size:12px;padding:4px 6px}.roundresults .action{min-height:34px;font-size:12px;padding:5px 8px}#announcement{top:22%}}
 @media(max-height:540px) and (min-width:651px){.deck-count{font-size:27px}.final-notice{padding:3px 5px;font-size:12px}}
 @media(prefers-reduced-motion:reduce){#announcement{animation:none}}
+
+
+/* Two-player games use both columns, with no empty third seat. */
+.board.players-2,.standings.players-2{grid-template-columns:repeat(2,minmax(0,1fr))}

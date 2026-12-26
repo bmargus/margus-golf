@@ -109,3 +109,103 @@ test('three network clients: join, live synchronization, reconnect, six-round re
     await action(brad,'lobby');assert.equal(brad.state.phase,'lobby');
   }finally{clients.forEach(close);server.kill();}
 });
+
+
+test('network: all three pairs, late third player, reconnect, host handover, and next game roster', {timeout:60000}, async()=>{
+  const base='http://127.0.0.1:18766';
+  const server=spawn(process.execPath,['server.js'],{cwd:__dirname,env:{...process.env,PORT:'18766'},stdio:['ignore','pipe','pipe']});
+  const clients=[];
+  function connect(token=randomBytes(24).toString('hex')){
+    const c={token,state:null,req:null,closed:false};clients.push(c);
+    c.req=http.get(base+'/events?token='+token,res=>{
+      let buf='';
+      res.on('data',chunk=>{
+        buf+=chunk;let end;
+        while((end=buf.indexOf('\n\n'))!==-1){
+          const packet=buf.slice(0,end);buf=buf.slice(end+2);
+          if(packet.startsWith('data: '))c.state=JSON.parse(packet.slice(6));
+        }
+      });
+    });
+    c.req.on('error',e=>{if(!c.closed)console.error(e.message);});
+    return c;
+  }
+  function close(c){c.closed=true;c.req.destroy();}
+  async function wait(predicate){for(let i=0;i<500;i++){if(predicate())return;await new Promise(r=>setTimeout(r,5));}throw new Error('Timed out waiting for clients');}
+  async function action(c,type,extra={},expect=200){
+    const r=await fetch(base+'/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:c.token,type,id:c.state.id,round:c.state.round,rev:c.state.rev,...extra})});
+    const data=await r.json();assert.equal(r.status,expect,JSON.stringify(data));
+    if(expect===200)await wait(()=>c.state.version>=data.state.version);return data;
+  }
+  try{
+    await new Promise((resolve,reject)=>{server.stdout.on('data',d=>{if(String(d).includes('ready'))resolve();});server.once('exit',code=>reject(Error('Server exited '+code)));server.stderr.on('data',d=>console.error(String(d)));});
+    const all=['Brad','Jarrett','Quinn'];
+    for(const names of [['Brad','Jarrett'],['Brad','Quinn'],['Jarrett','Quinn']]){
+      const missing=all.find(n=>!names.includes(n));
+      let a=connect(),b=connect(),third=connect();
+      await wait(()=>[a,b,third].every(c=>c.state));
+      await wait(()=>Object.values(a.state.connected).every(x=>!x));
+      await action(a,'join',{name:names[0]});
+      await action(a,'start',{rounds:6,players:names},400);
+      await action(b,'join',{name:names[1]});
+      await wait(()=>a.state.connected[names[1]]);
+      await action(b,'start',{rounds:6,players:names},400);
+      await action(a,'start',{rounds:6,players:all},400);
+      await action(a,'start',{rounds:6,players:names});
+      await wait(()=>[a,b,third].every(c=>c.state.phase==='opening'));
+      assert.equal(a.state.deckCount,33);
+      assert.deepEqual(b.state.players.map(p=>p.name),names);
+      await action(third,'join',{name:missing});
+      await action(third,'flip',{indices:[0,1,2]},400);
+      await action(third,'lobby',{},400);
+      assert.deepEqual(third.state.players.map(p=>p.name),names);
+      await action(a,'flip',{indices:[0,4,8]});assert.equal(a.state.phase,'opening');
+      await action(b,'flip',{indices:[0,4,8]});
+      await wait(()=>a.state.phase==='playing');assert.equal(a.state.turn,names[0]);
+      await action(a,'draw',{source:'deck'});
+      await wait(()=>b.state.held&&third.state.held);
+      assert.equal(b.state.held.card,null);assert.equal(third.state.held.card,null);
+      assert.ok(a.state.held.card);
+      close(a);
+      await wait(()=>b.state.host===names[1]&&!b.state.connected[names[0]]);
+      assert.equal(b.state.turn,names[0]);
+      await action(b,'place',{index:1},400);
+      const originalToken=a.token;a=connect(originalToken);
+      await wait(()=>a.state?.you===names[0]&&a.state.held?.card);
+      await action(a,'place',{index:1});
+      await wait(()=>b.state.turn===names[1]);
+      for(let round=1;round<=6;round++){
+        if(round>1){
+          await wait(()=>[a,b,third].every(c=>c.state.phase==='opening'&&c.state.round===round));
+          assert.equal(b.state.turn,names[(round-1)%2]);
+          await Promise.all([action(a,'flip',{indices:[0,4,8]}),action(b,'flip',{indices:[0,4,8]})]);
+          await wait(()=>[a,b].every(c=>c.state.phase==='playing'));
+        }
+        let turns=0,finalCount=0;
+        while(b.state.phase==='playing'){
+          assert.ok(turns++<20);
+          const player=b.state.turn===names[0]?a:b;
+          await wait(()=>player.state.rev===b.state.rev);
+          if(b.state.finisher){assert.equal(b.state.finalTurns.length,1);finalCount++;}
+          const i=player.state.players.find(p=>p.name===player.state.you).cards.findIndex(c=>!c.up);
+          await action(player,'place',{index:i<0?0:i});
+          await wait(()=>b.state.rev===player.state.rev);
+        }
+        assert.equal(finalCount,1);
+        assert.deepEqual(b.state.results.at(-1).players.map(p=>p.name),names);
+        assert.deepEqual(Object.keys(b.state.totals),names);
+        assert.deepEqual(Object.keys(b.state.summary),names);
+        if(round<6)await action(b,'next');
+      }
+      assert.equal(b.state.phase,'gameEnd');
+      await action(b,'lobby');
+      await wait(()=>[a,b,third].every(c=>c.state.phase==='lobby'));
+      await action(b,'start',{rounds:6,players:all});
+      await wait(()=>[a,b,third].every(c=>c.state.phase==='opening'));
+      assert.deepEqual(b.state.players.map(p=>p.name),all);
+      assert.equal(b.state.deckCount,24);
+      await action(b,'lobby');
+      close(a);close(b);close(third);
+    }
+  }finally{clients.forEach(close);server.kill();}
+});
