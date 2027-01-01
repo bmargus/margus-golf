@@ -118,9 +118,9 @@ for(const rounds of [6,9])test('complete '+rounds+'-round games with card conser
   for(const n of NAMES){assert.equal(g.totals()[n],g.results.reduce((s,r)=>s+r.players.find(p=>p.name===n).points,0));assert.ok(Number.isFinite(g.summary()[n].opening));}
 });
 
-const pairs=[['Brad','Jarrett'],['Brad','Quinn'],['Jarrett','Quinn']];
-test('roster must contain two or three distinct family members',()=>{
-  for(const roster of [[],['Brad'],['Brad','Brad'],['Brad','Stranger'],NAMES.concat('Brad'),null]){
+const pairs=[['Brad','Jarrett'],['Brad','Quinn'],['Jarrett','Quinn'],['Brad','Vicki'],['Alex','Sam']];
+test('roster must contain two or three distinct valid names',()=>{
+  for(const roster of [[],['Brad'],['Brad','Brad'],['Brad','brad'],['Brad','<script>'],['Brad','constructor'],NAMES.concat('Brad'),null]){
     const g=new Game();assert.throws(()=>g.start(6,roster));assert.equal(g.phase,'lobby');
   }
 });

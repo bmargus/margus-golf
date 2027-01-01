@@ -51,6 +51,7 @@ const escapeHTML=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>'
 let token=sessionStorage.getItem('margusGolfToken');
 if(!token){token=Array.from(crypto.getRandomValues(new Uint8Array(24)),x=>x.toString(16).padStart(2,'0')).join('');sessionStorage.setItem('margusGolfToken',token);}
 let state=null,live=false,pending=false,roundChoice=6,showFinalCards=false,toastTimer;
+let guestOpen=false,guestDraft='';
 let selectedOpening=[],openingKey='',celebrations={},celebrationTimer;
 let effectsMuted=sessionStorage.getItem('margusGolfEffectsMuted')==='yes',audioContext=null;
 let announcementTimer,roundAnnouncementKey='',activeFlights=[],showMotionBoard=false;
@@ -182,7 +183,13 @@ const attrs=(action,arg,key,enabled=true)=>action&&enabled?
   'disabled aria-disabled="true"';
 const button=(label,action,arg='',className='action',enabled=true,key=action)=>'<button class="'+className+'" '+attrs(action,arg,key,enabled&&!pending&&live)+'>'+label+'</button>';
 const signed=x=>x<0?'−'+Math.abs(x):String(x);
-const nameStyle=name=>'style="color:'+COLORS[name]+'"';
+const connectedNames=()=>Object.keys(state.connected).filter(n=>state.connected[n]);
+const playerColor=name=>{
+  if(Object.hasOwn(COLORS,name))return COLORS[name];
+  const guests=(state.players.length?state.players.map(p=>p.name):connectedNames()).filter(n=>!NAMES.includes(n));
+  return ['#f5d480','#d6b3ff','#7de3da'][Math.max(0,guests.indexOf(name))%3];
+};
+const nameStyle=name=>'style="color:'+playerColor(name)+'"';
 function showError(msg){toast.textContent=msg;toast.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.hidden=true,4000);}
 function syncOpening(s){
   const me=s.players.find(p=>p.name===s.you);
@@ -240,8 +247,8 @@ events.onerror=()=>{live=false;render();};
 async function send(type,arg,el){
   if(!live||pending||!state)return;
   const data={token,type,id:state.id,round:state.round,rev:state.rev};
-  if(type==='join')data.name=arg;
-  if(type==='start'){data.rounds=roundChoice;data.players=NAMES.filter(n=>state.connected[n]);}
+  if(type==='join'||type==='joinGuest'){data.type='join';data.name=arg;if(type==='joinGuest')data.guest=true;}
+  if(type==='start'){data.rounds=roundChoice;data.players=connectedNames();}
   if(type==='place')data.index=Number(arg);
   if(type==='flip'){if(selectedOpening.length!==3)return;data.indices=[...selectedOpening];}
   if(type==='draw')data.source=arg;
@@ -251,6 +258,7 @@ async function send(type,arg,el){
     const r=await fetch('/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
     const response=await r.json();
     if(!r.ok)throw new Error(response.error||'Could not complete action.');
+    if(type==='joinGuest'){guestOpen=false;guestDraft='';}
     receive(response.state);
   }catch(e){showError(e.message||'Connection lost. Please try again.');}
   finally{pending=false;render();}
@@ -261,10 +269,19 @@ document.addEventListener('click',e=>{
   if(themeWindow)startTheme();
   if(action==='sound'){effectsMuted=!effectsMuted;sessionStorage.setItem('margusGolfEffectsMuted',effectsMuted?'yes':'no');if(!effectsMuted){unlockEffects();cardSound();}render();return;}
   unlockEffects();
+  if(action==='guest'){guestOpen=true;render();document.getElementById('guest-name')?.focus();return;}
+  if(action==='cancelGuest'){guestOpen=false;guestDraft='';render();return;}
   if(action==='roundChoice'){roundChoice=Number(arg);render();return;}
   if(action==='selectOpening'){toggleOpening(Number(arg));return;}
   if(action==='finalCards'){showFinalCards=!showFinalCards;render();return;}
   send(action,arg,el);
+});
+document.addEventListener('input',e=>{if(e.target.id==='guest-name')guestDraft=e.target.value;});
+document.addEventListener('submit',e=>{
+  if(e.target.id!=='guest-form')return;
+  e.preventDefault();
+  const name=document.getElementById('guest-name')?.value.trim();
+  if(name)send('joinGuest',name);else showError('Please enter your name.');
 });
 const SUIT_FILES={'♠':'spades','♥':'hearts','♦':'diamonds','♣':'clubs'};
 const RANK_FILES={A:'ace',J:'jack',Q:'queen',K:'king'};
@@ -281,9 +298,9 @@ function faceContent(c){
 }
 function card(c,{action='',arg='',key='',line=false,square=false,label='',enabled=true,owner='',selected=false,openingChoice=false,celebrate=false,count=null,motionKey=''}={}){
   const active=!!action&&enabled&&!pending&&live,up=!!(c&&c.up&&c.v);
-  const mark=owner&&NAMES.includes(owner)?owner[0]:'◆';
+  const mark=owner?esc(Array.from(owner)[0].toUpperCase()):'◆';
   const content=count!==null?'<span class="deck-count" aria-hidden="true">'+count+'</span>':c?(up?faceContent(c):'<span class="backmark" aria-hidden="true">'+mark+'</span>'):'Empty';
-  const classes='card'+(!c?' empty':up?(' face'+(['♥','♦'].includes(c.s)?' red':'')+(familyJack(c)?' family-jack':'')):' down'+(owner?' back-'+owner.toLowerCase():''))+(active?' available':'')+(square?' square':line?' line':'')+(openingChoice?' opening-choice':'')+(selected?' picked':'')+(celebrate?' combo-spark':'');
+  const classes='card'+(!c?' empty':up?(' face'+(['♥','♦'].includes(c.s)?' red':'')+(familyJack(c)?' family-jack':'')):' down'+(NAMES.includes(owner)?' back-'+owner.toLowerCase():owner?' back-guest':''))+(active?' available':'')+(square?' square':line?' line':'')+(openingChoice?' opening-choice':'')+(selected?' picked':'')+(celebrate?' combo-spark':'');
   const title=count!==null?label:label+(up?' '+c.v+' '+c.s+(familyJack(c)?' — '+familyJack(c).name:''):c?' face down':' empty')+(square?' — matching square':line?' — matching line':'')+(selected?' — selected':'');
   return '<button class="'+classes+'" '+(motionKey?'data-card-id="'+esc(motionKey)+'" ':'')+'aria-label="'+esc(title)+'" '+(openingChoice?'aria-pressed="'+selected+'" ':'')+attrs(action,arg,key,active)+'>'+content+(selected?'<span class="picked-check" aria-hidden="true">✓</span>':'')+(square?'<span class="match">−20</span>':line?'<span class="match">0</span>':'')+'</button>';
 }
@@ -293,10 +310,16 @@ function lobbyArt(){
 }
 function lobby(){
   const me=state.you,host=me===state.host,activeGame=state.phase!=='lobby';
-  const count=NAMES.filter(n=>state.connected[n]).length;
+  const names=connectedNames(),count=names.length;
+  const occupied=new Set([...names,...state.players.map(p=>p.name)]);
   if(activeGame&&me)return '<section class="lobby"><h2>Welcome, '+esc(me)+'</h2><p>'+esc(state.players.map(p=>p.name).join(' and '))+' are playing Margus Golf.</p><p>You’re connected and can join the next game when this one ends.</p>'+button('Change name','leave','','action quiet small')+'</section>';
-  if(!me)return '<section class="lobby"><h2>Choose your name</h2><div class="choices">'+NAMES.map(n=>button('<strong '+nameStyle(n)+'>'+n+'</strong>'+(!state.connected[n]?'':'<span>Connected</span>'),'join',n,'action choice',!state.connected[n],'join-'+n)).join('')+'</div><p>Each player joins from his own device. '+(activeGame?'Rejoin your seat or wait for the next game.':'Any two or all three can play.')+'</p></section>';
-  return '<section class="lobby"><h2>Welcome, '+esc(me)+'</h2><div class="choices">'+NAMES.map(n=>'<div class="seat '+(state.connected[n]?'ready':'')+'"><span '+nameStyle(n)+'>'+n+(n===me?' (you)':'')+'</span><small>'+(state.connected[n]?'✓ Connected':'Waiting to join')+(n===state.host?' · Host':'')+'</small></div>').join('')+'</div>'+
+  if(!me){
+    const choices=NAMES.map(n=>button('<strong '+nameStyle(n)+'>'+n+'</strong>'+(state.connected[n]?'<span>Connected</span>':''),'join',n,'action choice',!state.connected[n]&&(occupied.size<3||occupied.has(n)),'join-'+n)).join('');
+    const guestForm=guestOpen?'<form id="guest-form" class="guest-form"><label for="guest-name">Your name</label><input id="guest-name" data-key="guest-name" type="text" maxlength="24" autocomplete="given-name" value="'+esc(guestDraft)+'" required placeholder="Enter your name"><div><button type="submit" class="action primary" '+(!live||pending?'disabled':'')+'>Join game</button>'+button('Cancel','cancelGuest','','action quiet small').replace('<button ','<button type="button" ')+'</div></form>':'';
+    return '<section class="lobby"><h2>Choose your name</h2><div class="choices name-choices">'+choices+button('<strong>Guest</strong><span>Enter your name</span>','guest','','action choice',occupied.size<3||state.players.some(p=>!NAMES.includes(p.name)&&!state.connected[p.name]))+'</div>'+guestForm+'<p>Each player joins from their own device. '+(occupied.size>=3?'The table is full unless you are rejoining a disconnected player.':activeGame?'Rejoin your seat or wait for the next game.':'Any two or three players can play.')+'</p></section>';
+  }
+  return '<section class="lobby"><h2>Welcome, '+esc(me)+'</h2><div class="choices">'+names.map(n=>'<div class="seat ready"><span '+nameStyle(n)+'>'+esc(n)+(n===me?' (you)':'')+'</span><small>✓ Connected'+(n===state.host?' · Host':'')+'</small></div>').join('')+Array.from({length:Math.max(0,3-count)},()=>'<div class="seat"><span>Open seat</span><small>Waiting to join</small></div>').join('')+'</div>'+
+
     (host?'<h3>Choose the number of rounds</h3><div class="choices two">'+[6,9].map(n=>'<button class="action choice '+(roundChoice===n?'selected':'')+'" aria-pressed="'+(roundChoice===n)+'" '+attrs('roundChoice',n,'rounds-'+n,live&&!pending)+'>'+n+' rounds<span>'+(roundChoice===n?'✓ Selected':'Select')+'</span></button>').join('')+'</div>'+button(count>=2?'Start '+count+'-Player Game':'Start Game','start','','action primary',count>=2)+(count<2?'<p>Waiting for at least one more player.</p>':count===2?'<p>Start with the two connected players, or wait for the third.</p>':'<p>All three players are ready.</p>'):'<p>Welcome! Waiting for '+esc(state.host||'the host')+' to start.</p>')+button('Change name','leave','','action quiet small')+'</section>';
 }
 function board(){
@@ -306,7 +329,7 @@ function board(){
   let heading,instruction,note='';
   if(opening){
     heading=mine&&mine.revealed===0?selectedOpening.length+' of 3 selected':'Opening cards confirmed';
-    instruction=mine&&mine.revealed===0?'Choose three cards. Click again to deselect, then click Flip.':(state.players.length===2?'Waiting for the other player to confirm his three cards.':'Waiting for the other players to confirm their three cards.');
+    instruction=mine&&mine.revealed===0?'Choose three cards. Click again to deselect, then click Flip.':(state.players.length===2?'Waiting for the other player to confirm their three cards.':'Waiting for the other players to confirm their three cards.');
   }else if(playing){
     heading=(myTurn?'Your turn':state.turn+'’s turn')+(state.finisher?' · Final turn':'');
     if(myTurn&&held)instruction='Click any card in your grid to replace it, or click the discard pile to discard the drawn card.';
@@ -339,7 +362,7 @@ function board(){
     if(playing&&state.finisher&&p.name===state.finisher)subtitle='Finished first';
     if(playing&&state.finisher&&p.name!==state.finisher&&!state.finalTurns.includes(p.name))subtitle='Final turn complete';
     const combo=celebrations[p.name]?.until>Date.now()?celebrations[p.name]:null;
-    return '<section class="player '+(current?'current':'')+(combo?' celebrating':'')+(combo?.square?' square-celebration':'')+'" aria-label="'+p.name+'’s cards"><div class="playerhead"><h2 '+nameStyle(p.name)+'>'+p.name+(isMe?' <small>(you)</small>':'')+'</h2><div class="scores"><span class="score"><small>This round</small> '+signed(p.visible.points)+'</span><span class="score"><small>Total</small> '+signed(state.totals[p.name])+'</span></div></div><div class="playerstate '+(combo?'combo-message':'')+'" '+(combo?'role="status" title="'+esc(combo.label)+'"':'')+'>'+esc(combo?combo.label:subtitle)+'</div><div class="cards">'+p.cards.map((c,i)=>{
+    return '<section class="player '+(current?'current':'')+(combo?' celebrating':'')+(combo?.square?' square-celebration':'')+'" aria-label="'+esc(p.name)+'’s cards"><div class="playerhead"><h2 '+nameStyle(p.name)+'>'+esc(p.name)+(isMe?' <small>(you)</small>':'')+'</h2><div class="scores"><span class="score"><small>This round</small> '+signed(p.visible.points)+'</span><span class="score"><small>Total</small> '+signed(state.totals[p.name])+'</span></div></div><div class="playerstate '+(combo?'combo-message':'')+'" '+(combo?'role="status" title="'+esc(combo.label)+'"':'')+'>'+esc(combo?combo.label:subtitle)+'</div><div class="cards">'+p.cards.map((c,i)=>{
       const choosing=opening&&isMe&&p.revealed===0&&!c.up;
       const selected=choosing&&selectedOpening.includes(i);
       const reveal=choosing&&(selected||selectedOpening.length<3);
@@ -351,7 +374,7 @@ function board(){
 }
 function scorecard(){
   const results=state.results,names=state.players.map(p=>p.name);
-  return '<section class="resultpanel"><h3>Round-by-round scorecard</h3><table><thead><tr><th>Round</th>'+names.map(n=>'<th '+nameStyle(n)+'>'+n+'</th>').join('')+'</tr></thead><tbody>'+results.map(r=>{
+  return '<section class="resultpanel"><h3>Round-by-round scorecard</h3><table><thead><tr><th>Round</th>'+names.map(n=>'<th '+nameStyle(n)+'>'+esc(n)+'</th>').join('')+'</tr></thead><tbody>'+results.map(r=>{
     const low=Math.min(...r.players.map(p=>p.points));return '<tr><th>'+r.round+'</th>'+names.map(n=>{const s=r.players.find(p=>p.name===n).points;return '<td class="'+(s===low?'bestvalue':'')+'">'+signed(s)+'</td>';}).join('')+'</tr>';
   }).join('')+'</tbody><tfoot><tr><th>Total</th>'+names.map(n=>'<td>'+signed(state.totals[n])+'</td>').join('')+'</tr></tfoot></table><p>Green indicates the lowest score in each round, including ties.</p></section>';
 }
@@ -366,30 +389,31 @@ function graph(){
   let svg='<svg class="chart" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Line graph of participating players’ cumulative scores; exact values are in the scorecard">';
   for(let v=bottom;v<=top;v+=step){svg+='<line x1="'+L+'" y1="'+y(v)+'" x2="'+(W-R)+'" y2="'+y(v)+'" stroke="#668977" stroke-opacity=".5"/><text x="'+(L-8)+'" y="'+(y(v)+4)+'" text-anchor="end" fill="#c6d9cc" font-size="12">'+signed(v)+'</text>';}
   for(let i=0;i<=state.results.length;i++)svg+='<text x="'+x(i)+'" y="'+(H-13)+'" text-anchor="middle" fill="#c6d9cc" font-size="12">'+i+'</text>';
-  for(const n of names){svg+='<polyline fill="none" stroke="'+COLORS[n]+'" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="'+series[n].map((v,i)=>x(i)+','+y(v)).join(' ')+'"/>'+series[n].map((v,i)=>'<circle cx="'+x(i)+'" cy="'+y(v)+'" r="3" fill="'+COLORS[n]+'"><title>'+n+', round '+i+': '+v+'</title></circle>').join('');}
-  return '<section class="resultpanel"><h3>Cumulative score by round</h3>'+svg+'</svg><div class="legend">'+names.map(n=>'<span><i style="background:'+COLORS[n]+'"></i>'+n+'</span>').join('')+'</div><p>Lower scores are better.</p></section>';
+  for(const n of names){svg+='<polyline fill="none" stroke="'+playerColor(n)+'" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="'+series[n].map((v,i)=>x(i)+','+y(v)).join(' ')+'"/>'+series[n].map((v,i)=>'<circle cx="'+x(i)+'" cy="'+y(v)+'" r="3" fill="'+playerColor(n)+'"><title>'+esc(n)+', round '+i+': '+v+'</title></circle>').join('');}
+  return '<section class="resultpanel"><h3>Cumulative score by round</h3>'+svg+'</svg><div class="legend">'+names.map(n=>'<span><i style="background:'+playerColor(n)+'"></i>'+esc(n)+'</span>').join('')+'</div><p>Lower scores are better.</p></section>';
 }
 function stats(){
   const names=state.players.map(p=>p.name);
   const rows=[['Rounds won','wins'],['Best round','best'],['Worst round','worst'],['Average round score','average','decimal'],['Matching horizontal rows','rows'],['Matching vertical columns','columns'],['Matching diagonals','diagonals'],['Four-card squares','squares'],['Net points saved by matches','saved'],['Rounds finished first','first'],['Average opening score','opening','decimal'],['Draws from discard pile','discardPct','percent'],['Largest deficit to leader','deficit']];
   const cell=(v,fmt)=>fmt==='decimal'?v.toFixed(1).replace('-','−'):fmt==='percent'?v.toFixed(0)+'%':signed(v);
-  return '<section class="resultpanel"><h3>Comparative statistics</h3><table><thead><tr><th>Statistic</th>'+names.map(n=>'<th '+nameStyle(n)+'>'+n+'</th>').join('')+'</tr></thead><tbody>'+rows.map(([label,key,fmt])=>'<tr><th>'+label+'</th>'+names.map(n=>'<td>'+cell(state.summary[n][key],fmt)+'</td>').join('')+'</tr>').join('')+'</tbody></table><p>Combinations are counted at final scoring; tied rounds count as a win for each tied player. Net points saved compares the raw card values with the actual scored total. Largest deficit is measured at the end of each round.</p></section>';
+  return '<section class="resultpanel"><h3>Comparative statistics</h3><table><thead><tr><th>Statistic</th>'+names.map(n=>'<th '+nameStyle(n)+'>'+esc(n)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(([label,key,fmt])=>'<tr><th>'+label+'</th>'+names.map(n=>'<td>'+cell(state.summary[n][key],fmt)+'</td>').join('')+'</tr>').join('')+'</tbody></table><p>Combinations are counted at final scoring; tied rounds count as a win for each tied player. Net points saved compares the raw card values with the actual scored total. Largest deficit is measured at the end of each round.</p></section>';
 }
 function results(){
   const sorted=state.players.map(p=>p.name).sort((a,b)=>state.totals[a]-state.totals[b]);
   const low=state.totals[sorted[0]],winners=sorted.filter(n=>state.totals[n]===low);
   const gap=state.totals[sorted[1]]-low;
-  return '<section class="resultheading"><h2>'+winners.join(' &amp; ')+(winners.length>1?' tie for first!':' wins!')+'</h2><p>'+signed(low)+' points over '+state.rounds+' rounds'+(winners.length===1?' · Margin: '+gap+' points':'')+'</p><div class="standings players-'+state.players.length+'">'+sorted.map(n=>'<div class="standing '+(winners.includes(n)?'winner':'')+'"><span '+nameStyle(n)+'>'+n+'</span><strong>'+signed(state.totals[n])+'</strong></div>').join('')+'</div></section>'+scorecard()+graph()+stats()+'<div class="resultsactions">'+button('View final cards','finalCards','','action')+(state.you===state.host?button('New game','lobby','','action primary'):'<span class="waiting">Waiting for host to start a new game.</span>')+'</div>';
+  return '<section class="resultheading"><h2>'+winners.map(esc).join(' &amp; ')+(winners.length>1?' tie for first!':' wins!')+'</h2><p>'+signed(low)+' points over '+state.rounds+' rounds'+(winners.length===1?' · Margin: '+gap+' points':'')+'</p><div class="standings players-'+state.players.length+'">'+sorted.map(n=>'<div class="standing '+(winners.includes(n)?'winner':'')+'"><span '+nameStyle(n)+'>'+esc(n)+'</span><strong>'+signed(state.totals[n])+'</strong></div>').join('')+'</div></section>'+scorecard()+graph()+stats()+'<div class="resultsactions">'+button('View final cards','finalCards','','action')+(state.you===state.host?button('New game','lobby','','action primary'):'<span class="waiting">Waiting for host to start a new game.</span>')+'</div>';
 }
 function render(){
   const focused=document.activeElement?.dataset?.key;
+  const caret=focused==='guest-name'?document.activeElement.selectionStart:null;
   if(!state){app.className='lobby-splash';app.innerHTML=lobbyArt()+'<section class="lobby"><h2>Connecting…</h2><p>Connecting to the shared game table.</p></section>';controls.innerHTML='';return;}
   controls.innerHTML=(state.you?'<span>'+esc(state.you)+'</span>':'')+(state.round?'<span>Round '+state.round+'/'+state.rounds+'</span>':'')+(!live?'<span>Reconnecting…</span>':'')+(state.you&&state.you===state.host&&state.phase!=='lobby'?button('Quit','lobby','','action danger small',true,'quit'):'');
   const gameEnd=state.phase==='gameEnd'&&!showFinalCards&&!showMotionBoard;
   if(state.phase==='lobby'||!state.players.some(p=>p.name===state.you)){app.className='lobby-splash';app.innerHTML=lobbyArt()+lobby();}
   else if(gameEnd){app.className='results';app.innerHTML=results();}
   else {app.className='game';app.innerHTML=board();}
-  if(focused){const next=[...document.querySelectorAll('[data-key]')].find(el=>el.dataset.key===focused);if(next&&!next.disabled)next.focus({preventScroll:true});}
+  if(focused){const next=[...document.querySelectorAll('[data-key]')].find(el=>el.dataset.key===focused);if(next&&!next.disabled){next.focus({preventScroll:true});if(caret!==null)next.setSelectionRange?.(caret,caret);}}
   maskFlightTargets();updateReminder();
 }
 function updateReminder(){

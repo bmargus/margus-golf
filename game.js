@@ -1,6 +1,10 @@
 'use strict';
 const {randomInt,randomUUID}=require('node:crypto');
 const NAMES=['Brad','Jarrett','Quinn'];
+const normalizeName=name=>typeof name==='string'?name.normalize('NFC').trim().replace(/\s+/g,' '):'';
+const nameKey=name=>name.toLowerCase();
+const validName=name=>typeof name==='string'&&name===normalizeName(name)&&name.length<=24&&/^\p{L}[\p{L}\p{M}\p{N} .’'-]*$/u.test(name)&&!Object.hasOwn(Object.prototype,name);
+const orderedNames=names=>[...NAMES.filter(n=>names.includes(n)),...names.filter(n=>!NAMES.includes(n)).sort((a,b)=>a.localeCompare(b))];
 const RANKS=['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
 const SUITS=['♠','♥','♦','♣'];
 const ROWS=[[0,1,2],[3,4,5],[6,7,8]];
@@ -34,9 +38,9 @@ class Game{
   start(rounds,names=NAMES){
     requireRule(this.phase==='lobby','A game is already in progress.');
     requireRule([6,9].includes(rounds),'Choose six or nine rounds.');
-    requireRule(Array.isArray(names)&&[2,3].includes(names.length)&&new Set(names).size===names.length&&names.every(n=>NAMES.includes(n)),'Choose two or three different family players.');
+    requireRule(Array.isArray(names)&&[2,3].includes(names.length)&&names.every(validName)&&new Set(names.map(nameKey)).size===names.length,'Choose two or three different players.');
     this.rounds=rounds;
-    this.players=NAMES.filter(name=>names.includes(name)).map(name=>({name,cards:[],stats:freshStats()}));
+    this.players=orderedNames(names).map(name=>({name,cards:[],stats:freshStats()}));
     this.startRound();
   }
   startRound(){
@@ -149,5 +153,5 @@ class Game{
       totals:this.totals(),results:this.results,summary:ending&&this.results.length?this.summary():null,log:this.log};
   }
 }
-module.exports={Game,NAMES,makeDeck,score,value};
+module.exports={Game,NAMES,makeDeck,score,value,normalizeName,nameKey,validName,orderedNames};
 

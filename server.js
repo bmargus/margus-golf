@@ -2,7 +2,7 @@
 const http=require('node:http');
 const fs=require('node:fs');
 const path=require('node:path');
-const {Game,NAMES}=require('./game');
+const {Game,NAMES,normalizeName,nameKey,validName,orderedNames}=require('./game');
 const instance=require('node:crypto').randomUUID();
 const game=new Game();
 const clients=new Map(); // browser token -> selected seat
@@ -11,12 +11,15 @@ let host=null,version=0;
 const tokenValid=t=>typeof t==='string'&&/^[a-zA-Z0-9_-]{24,100}$/.test(t);
 const nameOf=token=>clients.get(token)||null;
 const online=name=>[...streams.keys()].some(t=>nameOf(t)===name);
-const connected=()=>Object.fromEntries(NAMES.map(n=>[n,online(n)]));
+const roster=()=>orderedNames([...new Set([...streams.keys()].map(nameOf).filter(Boolean))]);
+const reserved=()=>game.players.map(p=>p.name);
+const seats=()=>new Set([...reserved(),...roster()]);
+const connected=()=>Object.fromEntries([...new Set([...NAMES,...reserved(),...roster()])].map(n=>[n,online(n)]));
 function view(token){return {...game.view(nameOf(token)),you:nameOf(token),host,connected:connected(),version,instance};}
 function sendState(token,res){res.write('data: '+JSON.stringify(view(token))+'\n\n');}
 const participating=name=>game.players.some(p=>p.name===name);
 function chooseHost(){
-  const eligible=game.phase==='lobby'?NAMES:game.players.map(p=>p.name);
+  const eligible=game.phase==='lobby'?roster():reserved();
   if(!eligible.includes(host)||!online(host))host=eligible.find(online)||null;
 }
 function broadcast(){chooseHost();version++;for(const [t,res] of streams)sendState(t,res);}
@@ -26,11 +29,18 @@ function act(token,a){
   requireRule(streams.has(token),'Connection lost. Please wait for the game to reconnect.');
   const name=nameOf(token);
   if(a.type==='join'){
-    requireRule(NAMES.includes(a.name),'Choose your name.');
-    requireRule(game.phase==='lobby'||!name||name===a.name,'You cannot change players during a game.');
-    requireRule(![...streams.keys()].some(t=>t!==token&&nameOf(t)===a.name),'That player is already connected.');
-    for(const [t,n] of clients)if(t!==token&&n===a.name)clients.delete(t);
-    clients.set(token,a.name);if(!host&&(game.phase==='lobby'||participating(a.name)))host=a.name;return;
+    let chosen=normalizeName(a.name);
+    requireRule(validName(chosen),'Enter a name of 1–24 characters using letters, numbers, spaces, apostrophes, periods or hyphens.');
+    const family=NAMES.find(n=>nameKey(n)===nameKey(chosen));
+    requireRule(!family||!a.guest,'Please use the '+family+' button.');
+    requireRule(family||a.guest===true,'Choose your name or use Guest.');
+    chosen=family||reserved().find(n=>nameKey(n)===nameKey(chosen))||chosen;
+    requireRule(game.phase==='lobby'||!name||name===chosen,'You cannot change players during a game.');
+    requireRule(!roster().some(n=>nameKey(n)===nameKey(chosen)&&n!==name),'That player is already connected.');
+    const occupied=new Set([...reserved(),...roster().filter(n=>n!==name),chosen]);
+    requireRule(occupied.size<=3,'The table is full (maximum three players).');
+    for(const [t,n] of clients)if(t!==token&&nameKey(n)===nameKey(chosen))clients.delete(t);
+    clients.set(token,chosen);if(!host&&(game.phase==='lobby'||participating(chosen)))host=chosen;return;
   }
   requireRule(name,'Choose your name first.');
   if(a.type==='leave'){
@@ -40,11 +50,11 @@ function act(token,a){
   if(a.type==='start'){
     requireRule(name===host,'Only the host can start.');
     requireRule(a.id===game.id,'The game has changed. Please try again.');
-    const roster=NAMES.filter(online);
-    requireRule(roster.length>=2,'At least two players must join first.');
+    const names=roster();
+    requireRule(names.length>=2&&names.length<=3,'Two or three players must join first.');
     // Reject a stale Start button when someone joins or disconnects at the same moment.
-    if(a.players!==undefined)requireRule(Array.isArray(a.players)&&a.players.length===roster.length&&roster.every(n=>a.players.includes(n)),'The connected players changed. Please review the lobby and start again.');
-    game.start(a.rounds,roster);return;
+    if(a.players!==undefined)requireRule(Array.isArray(a.players)&&a.players.length===names.length&&names.every(n=>a.players.includes(n)),'The connected players changed. Please review the lobby and start again.');
+    game.start(a.rounds,names);return;
   }
   requireRule(participating(name),'You are waiting for the next game.');
   requireRule(a.id===game.id&&a.round===game.round,'The game has changed. Please try again.');
@@ -68,6 +78,8 @@ const server=http.createServer(async (req,res)=>{
     if(!tokenValid(token))return json(res,400,{error:'Invalid connection.'});
     const old=streams.get(token);
     res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache, no-transform','Connection':'keep-alive','X-Accel-Buffering':'no'});
+    const returning=nameOf(token);
+    if(returning&&!old&&(!seats().has(returning)&&seats().size>=3||roster().some(n=>nameKey(n)===nameKey(returning))))clients.delete(token);
     streams.set(token,res);if(old)old.end();
     res.write('retry: 1000\n\n');
     req.on('close',()=>{if(streams.get(token)===res){streams.delete(token);broadcast();}});

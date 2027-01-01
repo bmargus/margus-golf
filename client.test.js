@@ -239,3 +239,36 @@ test('two-player lobby, waiting third seat, board and results show only the acti
   assert.doesNotMatch(app.innerHTML,/Brad|undefined|NaN/);
   emit('Brad');assert.match(app.innerHTML,/join the next game/);assert.doesNotMatch(app.innerHTML,/Comparative statistics/);
 });
+
+test('guest selection submits a named guest and shows guest colors on board and results',async()=>{
+  const game=new Game(),app={innerHTML:''},controls={innerHTML:''},toast={hidden:true},input={id:'guest-name',value:"Alex O'Neil",focus(){}};
+  const handlers={},calls=[];let source,version=0,you=null;
+  const connected={Brad:true,Jarrett:false,Quinn:false};
+  const snapshot=()=>({...game.view(you),you,host:'Brad',connected,instance:'guest',version:++version});
+  const ctx=vm.createContext({
+    document:{getElementById:id=>({app,'header-controls':controls,toast,'guest-name':input}[id]||null),addEventListener:(type,fn)=>{handlers[type]=fn;},activeElement:null,querySelectorAll:()=>[]},
+    sessionStorage:{getItem:()=>null,setItem(){},removeItem(){}},
+    crypto:webcrypto,EventSource:class{constructor(){source=this;}},setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,
+    fetch:async(url,options)=>{const request=JSON.parse(options.body);calls.push(request);you=request.name;connected[you]=true;return {ok:true,json:async()=>({state:snapshot()})};},
+    confirm:()=>true,console
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'public/app.js'),'utf8'),ctx);
+  const emit=()=>source.onmessage({data:JSON.stringify(snapshot())});
+  emit();assert.match(app.innerHTML,/data-action="guest"/);
+  handlers.click({target:{closest:()=>({dataset:{action:'guest'},disabled:false})}});
+  assert.match(app.innerHTML,/id="guest-form"/);
+  handlers.input({target:input});emit();assert.match(app.innerHTML,/Alex O&#39;Neil/);
+  handlers.submit({target:{id:'guest-form'},preventDefault(){}});
+  await new Promise(setImmediate);
+  assert.equal(calls[0].type,'join');assert.equal(calls[0].guest,true);assert.equal(calls[0].name,"Alex O'Neil");
+  assert.match(app.innerHTML,/Welcome, Alex O&#39;Neil/);
+  game.start(6,['Brad',you]);emit();
+  assert.match(app.innerHTML,/color:#f5d480">Alex O&#39;Neil/);
+  assert.match(app.innerHTML,/aria-label="Alex O&#39;Neil’s cards"/);
+  for(let r=1;r<=6;r++){
+    for(const p of game.players)game.flip(p.name,[0,1,2]);
+    while(game.phase==='playing'){const p=game.players[game.turn];game.place(p.name,Math.max(0,p.cards.findIndex(c=>!c.up)));}
+    if(r<6)game.nextRound();
+  }
+  emit();assert.match(app.innerHTML,/Comparative statistics/);assert.match(app.innerHTML,/stroke="#f5d480"/);assert.doesNotMatch(app.innerHTML,/undefined|NaN/);
+});

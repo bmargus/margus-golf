@@ -153,3 +153,12 @@ body:has(#app.lobby-splash) #header-controls{color:#fff5df}
 
 /* Two-player games use both columns, with no empty third seat. */
 .board.players-2,.standings.players-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+
+/* Guest player selection */
+.lobby-splash .name-choices{grid-template-columns:repeat(2,minmax(0,1fr))}
+.guest-form{display:flex;flex-direction:column;gap:8px;text-align:left}
+.guest-form label{font-weight:700}
+.guest-form input{width:100%;font:inherit;font-size:18px;color:#173e33;background:#fffaf0;border:2px solid #c5ae77;border-radius:8px;padding:12px}
+.guest-form input:focus-visible{outline:3px solid #f5d480;outline-offset:2px}
+.guest-form>div{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap}
+.playerhead h2,.seat span,.standing span{white-space:normal;overflow-wrap:anywhere}

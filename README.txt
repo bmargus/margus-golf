@@ -7,7 +7,7 @@ Test command: npm test
 Use one instance, since the shared game is stored in server memory.
 Node 18+ is required. No external runtime dependencies.
 
-Open the same website on two or three devices. Choose Brad, Jarrett or Quinn.
+Open the same website on two or three devices. Choose Brad, Jarrett or Quinn, or choose Guest and enter your name.
 The first connected player is the host and chooses six or nine rounds.
 As soon as at least two players join, the host can start a two- or three-player game.
 The connected players at the moment Start is pressed are the participants for

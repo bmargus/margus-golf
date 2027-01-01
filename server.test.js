@@ -214,3 +214,54 @@ test('network: all three pairs, late third player, reconnect, host handover, and
     }
   }finally{clients.forEach(close);server.kill();}
 });
+
+test('guests: named seats, guest host, two and three player games, full table and reconnect', {timeout:20000}, async()=>{
+  const base='http://127.0.0.1:18767';
+  const server=spawn(process.execPath,['server.js'],{cwd:__dirname,env:{...process.env,PORT:'18767'},stdio:['ignore','pipe','pipe']});
+  const clients=[];
+  const wait=async predicate=>{for(let i=0;i<500;i++){if(predicate())return;await new Promise(r=>setTimeout(r,10));}throw Error('Timed out');};
+  function connect(token=randomBytes(24).toString('hex')){
+    const c={token,state:null};clients.push(c);
+    c.req=http.get(base+'/events?token='+token,res=>{
+      let buf='';res.on('data',d=>{
+        buf+=d;let end;
+        while((end=buf.indexOf('\n\n'))!==-1){const packet=buf.slice(0,end);buf=buf.slice(end+2);if(packet.startsWith('data: '))c.state=JSON.parse(packet.slice(6));}
+      });
+    });
+    c.req.on('error',()=>{});return c;
+  }
+  async function action(c,type,extra={},expect=200){
+    const r=await fetch(base+'/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:c.token,type,id:c.state.id,round:c.state.round,rev:c.state.rev,...extra})});
+    const data=await r.json();assert.equal(r.status,expect,JSON.stringify(data));
+    if(expect===200)await wait(()=>c.state.version>=data.state.version);
+    return data;
+  }
+  try{
+    await new Promise((resolve,reject)=>{server.stdout.on('data',d=>{if(String(d).includes('ready'))resolve();});server.once('exit',code=>reject(Error('Server exited '+code)));});
+    let a=connect();const b=connect(),c=connect(),d=connect();
+    await wait(()=>[a,b,c,d].every(p=>p.state));
+    for(const name of ['', 'Brad','<img src=x>','constructor'])await action(a,'join',{name,guest:true},400);
+    await action(a,'join',{name:"  Alex O'Neil  ",guest:true});assert.equal(a.state.you,"Alex O'Neil");assert.equal(a.state.host,"Alex O'Neil");
+    await action(b,'join',{name:"alex o'neil",guest:true},400);
+    await action(a,'start',{rounds:6},400);
+    await action(b,'join',{name:'Brad'});
+    await action(a,'start',{rounds:6,players:['Brad',"Alex O'Neil"]});
+    assert.deepEqual(a.state.players.map(p=>p.name),['Brad',"Alex O'Neil"]);
+    await action(c,'join',{name:'Sam',guest:true});
+    await action(d,'join',{name:'Quinn'},400);
+    a.req.destroy();await wait(()=>!b.state.connected["Alex O'Neil"]);
+    await action(d,'join',{name:'Quinn'},400);
+    a=connect(a.token);await wait(()=>a.state?.you==="Alex O'Neil");
+    await action(a,'flip',{indices:[0,1,2]});await action(b,'flip',{indices:[0,1,2]});
+    await action(b,'lobby');
+    await wait(()=>a.state.phase==='lobby');
+    await action(b,'start',{rounds:6,players:['Brad',"Alex O'Neil",'Sam']});
+    assert.deepEqual(b.state.players.map(p=>p.name),['Brad',"Alex O'Neil",'Sam']);
+    await action(b,'lobby');
+    c.req.destroy();await wait(()=>!b.state.connected.Sam);
+    await action(d,'join',{name:'Quinn'});
+    const stale=connect(c.token);await wait(()=>stale.state);
+    assert.equal(stale.state.you,null);
+    assert.equal(Object.values(stale.state.connected).filter(Boolean).length,3);
+  }finally{clients.forEach(c=>c.req.destroy());server.kill();}
+});
